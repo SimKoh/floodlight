@@ -320,11 +320,11 @@ async function gamesOn(date,isos){
   if(eu)UEFA.forEach(sl=>add('ESPN '+sl,()=>espnDay(sl,date)));
   if(isos.has('DE')){const y=+date.slice(0,4),m=+date.slice(5,7);const season=m>=7?y:y-1;
     OLDB.forEach(sc=>add('OpenLigaDB '+sc,async()=>(await oldbSeason(sc,season)).filter(x=>x.day===date)))}
-  let ok=0,fail=0;const all=[];
-  await pool(jobs,6,async j=>{try{const r=await j.f();all.push(...r);ok++}catch(_){fail++}});
+  let ok=0,fail=0;const all=[],src={ESPN:[0,0],OpenLigaDB:[0,0]};
+  await pool(jobs,6,async j=>{const k=j.n.split(' ')[0];src[k][1]++;try{const r=await j.f();all.push(...r);ok++;src[k][0]++}catch(_){fail++}});
   const seen=new Set(),fx=[];
   all.forEach(f=>{const k=norm(f.h)+'|'+norm(f.a);if(seen.has(k))return;seen.add(k);fx.push(f)});
-  return{fx,ok,fail,total:jobs.length};
+  return{fx,ok,fail,total:jobs.length,src};
 }
 /* Stadion zu einem Spiel: bekannte Stadien aus der App-Liste, sonst Ortssuche */
 const TEAMSTOP=new Set(['fc','sv','tsv','sc','vfl','vfb','vfr','spvgg','ssv','fsv','tus','sg','sv','1','ii','u23','u21','am','kickers','fortuna','preussen','hansa','rot','weiss','blau','eintracht','borussia','dynamo','alemannia','union','viktoria','energie','carl','zeiss','chemie','lok','lokomotive','stuttgarter','wacker','teutonia','germania','sportfreunde','sf','bsg','bfc','fv','jahn','olympia','arminia','holstein','werder','schalke','bayern','munchen','ev','e','v','de','la','cf','cd','ud','ac','as','ssc','club','real','atletico','deportivo','united','city','town','athletic','rovers','wanderers','sporting','racing','olympique','stade','royal','kv','krc','kaa','rsc','sk','fk','afc']);
@@ -333,7 +333,7 @@ function dbFor(f){const vn=norm(f.vn);
 async function placeOf(f){
   const d=dbFor(f);if(d)return{lat:d.lat,lng:d.lng,cap:d.cap,name:d.n,city:d.c,iso:isoOfDe(d.co)};
   let p=f.vc?await geocode(f.vc,f.iso):null;
-  if(!p){const toks=norm(f.h).split(' ').filter(t=>t.length>=3&&!TEAMSTOP.has(t)&&!/^\d+$/.test(t)).sort((a,b)=>b.length-a.length);
+  if(!p){const toks=String(f.h).split(/[\s\-\/.]+/).filter(t=>t.length>=3&&!TEAMSTOP.has(norm(t))&&!/^\d+$/.test(t)).sort((a,b)=>b.length-a.length);
     for(const t of toks.slice(0,2)){p=await geocode(t,f.iso);if(p)break}}
   return p?{lat:p.lat,lng:p.lng,cap:0,name:f.vn,city:f.vc,iso:f.iso}:null;
 }
@@ -390,13 +390,17 @@ $('ng').addEventListener('submit',async e=>{
   if(!G.ok){st.className='status err';st.textContent='Die Spielpläne sind gerade nicht erreichbar (offline?). Bitte später nochmal versuchen.';ngRender([],false,date);return}
   const pos=new Map();let done=0;
   await pool(G.fx,6,async f=>{pos.set(f.id,await placeOf(f));done++;if(done%8===0)st.textContent=`Ordne Stadien zu … ${done}/${G.fx.length}`});
-  const rows=[];
-  G.fx.forEach(f=>{const p=pos.get(f.id);if(!p)return;const km=dist(loc,p);if(km>r)return;
-    if(p.cap?p.cap<min:!(OPT.unk||min<=0))return;
+  const rows=[];let out=0,small=0,nopos=0,nearOut=null;
+  G.fx.forEach(f=>{const p=pos.get(f.id);if(!p){nopos++;return}const km=dist(loc,p);if(km>r){out++;if(nearOut===null||km<nearOut.km)nearOut={km,f};return}
+    if(p.cap?p.cap<min:!(OPT.unk||min<=0)){small++;return}
     rows.push({name:p.name||f.vn||('Heimspiel '+f.h),city:p.city||f.vc||'',co:p.iso&&CTRY[p.iso]?CTRY[p.iso][1]:'',cap:p.cap,km,lat:p.lat,lng:p.lng,
       g:{h:f.h,a:f.a,time:f.dt?tLocal(f.dt):'',lg:f.lg,score:f.fin&&f.gh!=null?f.gh+':'+f.ga:'',att:f.att}})});
   rows.sort((a,b)=>a.km-b.km||String(a.g.time).localeCompare(String(b.g.time)));
-  st.textContent=`${rows.length} ${rows.length===1?'Spiel':'Spiele'} am ${ds} im Umkreis von ${r} km um ${loc.name} · Stadien ab ${nf.format(min)} Plätzen${OPT.unk?' oder Größe unbekannt':''} · Zeiten in deiner Zeitzone${G.fail?` · ${G.fail} von ${G.total} Quellen nicht erreichbar`:''}.`;
+  const sv=k=>G.src[k][1]?`${k} ${G.src[k][0]}/${G.src[k][1]}`:'';
+  st.textContent=`${rows.length} ${rows.length===1?'Spiel':'Spiele'} am ${ds} im Umkreis von ${r} km um ${loc.name} · Stadien ab ${nf.format(min)} Plätzen${OPT.unk?' oder Größe unbekannt':''} · Zeiten in deiner Zeitzone.`
+    +` Geladen: ${G.fx.length} Spiele (Quellen erreichbar: ${[sv('ESPN'),sv('OpenLigaDB')].filter(Boolean).join(', ')}).`
+    +(out?` ${out} weitere außerhalb des Umkreises, das nächste: ${nearOut.f.h} – ${nearOut.f.a} in ${nf.format(Math.round(nearOut.km))} km.`:'')
+    +(small?` ${small} in zu kleinen Stadien.`:'')+(nopos?` ${nopos} ohne bekannten Spielort.`:'');
   ngRender(rows,true,date);
 });
 
