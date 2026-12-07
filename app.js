@@ -277,6 +277,41 @@ async function locate(q){
   const j=await r.json();const g=j.results&&j.results[0];
   return g?{lat:g.latitude,lng:g.longitude,name:g.name+(g.country?', '+g.country:'')}:null;
 }
+/* Spielplan: TheSportsDB, Spieltage pro Liga (kostenloser Schlüssel liefert pro Tag nur 3 Spiele, pro Spieltag aber alle) */
+const API='https://www.thesportsdb.com/api/v1/json/123/';
+const LEAGUES={Deutschland:[4331,4399],England:[4328,4329],Schottland:[4330],Spanien:[4335],Italien:[4332],Frankreich:[4334],Niederlande:[4337],Belgien:[4338],Portugal:[4344],Österreich:[4621],Schweiz:[4675],Türkei:[4339],Dänemark:[4340],Polen:[4422],Argentinien:[4406],Brasilien:[4351]};
+const CK=KEY+'.cache';
+let CACHE={};try{CACHE=JSON.parse(localStorage.getItem(CK)||'{}')}catch(_){CACHE={}}
+async function api(path,ttlH){
+  const c=CACHE[path];if(c&&Date.now()-c.t<ttlH*3600e3)return c.d;
+  const r=await fetch(API+path);if(!r.ok)throw new Error('http '+r.status);
+  const d=await r.json();
+  CACHE[path]={t:Date.now(),d};
+  try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){CACHE={};CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}
+  return d;
+}
+const evDay=e=>e.dateEventLocal||e.dateEvent||'';
+const dayDiff=(a,b)=>Math.round((parseD(a)-parseD(b))/864e5);
+async function leagueDay(id,date){
+  const L=await api('lookupleague.php?id='+id,72);
+  const season=(L.leagues&&L.leagues[0]&&L.leagues[0].strCurrentSeason)||'';
+  if(!season)return[];
+  const y=+season.slice(0,4);
+  const start=season.includes('-')?y+'-08-01':y+'-02-01';
+  let r=Math.min(38,Math.max(1,Math.round(dayDiff(date,start)/7)+1));
+  const seen=new Set(),out=[];
+  for(let i=0;i<7&&!seen.has(r)&&r>=1&&r<=50;i++){
+    seen.add(r);
+    const d=await api('eventsround.php?id='+id+'&r='+r+'&s='+encodeURIComponent(season),12);
+    const evs=Array.isArray(d.events)?d.events:[];
+    if(!evs.length){r=r-2;continue}
+    evs.forEach(e=>{if(evDay(e)===date&&!out.some(o=>o.idEvent===e.idEvent))out.push(e)});
+    let best=null;evs.forEach(e=>{const k=dayDiff(evDay(e),date);if(best===null||Math.abs(k)<Math.abs(best))best=k});
+    if(out.length||Math.abs(best)<=2)break;
+    r+=best>0?-Math.max(1,Math.round(best/7)):Math.max(1,Math.round(-best/7));
+  }
+  return out;
+}
 const GEN=new Set(['united','city','real','borussia','sporting','athletic','olympique','racing','club','nationalteam','fc','sv','sc','cf','ac','as','vfl','vfb','tsg','rb','osc','spvgg','ssv','fsv']);
 function findGame(st,evs){
   const city=new Set(norm(st.c).split(' '));
@@ -293,7 +328,7 @@ function ngRender(loc,list,games,date){
   const ds=parseD(date).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'});
   const rows=games?[...list].sort((a,b)=>(!!b.g-!!a.g)||a.km-b.km):list;
   $('ngList').innerHTML=rows.length?rows.map(s=>{const g=s.g;const been=seen.has(norm(s.n)+'|'+norm(s.c));
-    const fx=g?`<div class="fx"><b>${esc(g.strHomeTeam)} – ${esc(g.strAwayTeam)}</b>${g.strTime?' · '+esc(String(g.strTime).slice(0,5))+' Uhr':''}${g.strLeague?' · '+esc(g.strLeague):''}</div>`
+    const fx=g?`<div class="fx"><b>${esc(g.strHomeTeam)} – ${esc(g.strAwayTeam)}</b>${(g.strTimeLocal||g.strTime)?' · '+esc(String(g.strTimeLocal||g.strTime).slice(0,5))+' Uhr':''}${g.strLeague?' · '+esc(g.strLeague):''}</div>`
       :`<div class="fx">${games?'Kein Spiel an diesem Tag gefunden.':'Spielplan:'} <a href="https://www.google.com/search?q=${encodeURIComponent(s.t+' Spiel '+ds)}" target="_blank" rel="noopener">${esc(s.t)} am ${esc(ds)} prüfen</a></div>`;
     return `<article class="game${g?' has':''}"><h3>${esc(s.n)}</h3><div class="km">${nf.format(Math.round(s.km))} km</div>${fx}<div class="meta">${esc(s.t)} · ${esc(s.c)}, ${esc(s.co)} · ${nf.format(s.cap)} Plätze ${been?'· <span class="seen">✓ schon gehoppt</span>':''}</div></article>`}).join('')
     :`<div class="empty">Kein Stadion mit dieser Mindestgröße im Umkreis. Umkreis vergrößern oder Mindestgröße senken.</div>`;
@@ -310,17 +345,17 @@ $('ng').addEventListener('submit',async e=>{
   st.textContent=`${list.length} Stadien ab ${nf.format(min)} Plätzen im Umkreis von ${r} km um ${loc.name}. Lade Spielplan …`;
   ngRender(loc,list,null,date);
   if(!list.length){st.textContent=`Um ${loc.name} gibt es kein passendes Stadion.`;return}
-  try{
-    const res=await fetch('https://www.thesportsdb.com/api/v1/json/3/eventsday.php?s=Soccer&d='+encodeURIComponent(date));
-    const j=await res.json();const evs=Array.isArray(j.events)?j.events:[];
-    list.forEach(s=>s.g=findGame(s,evs));
-    const n=list.filter(s=>s.g).length;
-    st.textContent=`${n} ${n===1?'Spiel':'Spiele'} gefunden · ${list.length} Stadien um ${loc.name} · Spielplan: TheSportsDB (kostenloser Zugang, kann unvollständig sein).`;
-    ngRender(loc,list,evs,date);
-  }catch(_){
-    st.className='status err';
-    st.textContent=`${list.length} Stadien um ${loc.name}. Der Live-Spielplan ist gerade nicht erreichbar (offline?). Prüfe die Links.`;
-  }
+  const ds=parseD(date).toLocaleDateString('de-DE',{day:'numeric',month:'long'});
+  const lids=[...new Set(list.flatMap(s=>LEAGUES[s.co]||[]))];
+  if(!lids.length){st.className='status err';st.textContent=`${list.length} Stadien um ${loc.name}. Für diese Region gibt es keinen Live-Spielplan – prüfe die Links.`;return}
+  st.textContent=`${list.length} Stadien um ${loc.name}. Lade Spielplan für ${lids.length} ${lids.length===1?'Liga':'Ligen'} …`;
+  let evs=[],fails=0;
+  for(const id of lids){try{evs=evs.concat(await leagueDay(id,date))}catch(_){fails++}}
+  if(fails===lids.length){st.className='status err';st.textContent=`${list.length} Stadien um ${loc.name}. Der Live-Spielplan ist gerade nicht erreichbar – später nochmal versuchen oder die Links prüfen.`;return}
+  list.forEach(s=>s.g=LEAGUES[s.co]?findGame(s,evs):null);
+  const n=list.filter(s=>s.g).length;
+  st.textContent=`${n} ${n===1?'Spiel':'Spiele'} am ${ds} · ${list.length} Stadien um ${loc.name} · Spielplan: TheSportsDB (1. und 2. Liga, Zeiten Ortszeit)${fails?' · '+fails+' Liga(en) nicht erreichbar':''}.`;
+  ngRender(loc,list,evs,date);
 });
 
 /* backup */
