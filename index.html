@@ -132,7 +132,8 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 .form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin:20px 0}
 .form .full{grid-column:1/-1}
 .form label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
-.form input,.form select,.form textarea{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 12px}
+.form input{-webkit-appearance:none;appearance:none;height:46px}
+.form input,.form select,.form textarea{display:block;width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:8px 12px}
 .form textarea{min-height:84px;resize:vertical}
 .hint{font-size:13px;color:var(--mut);margin-top:4px}
 .row{display:flex;gap:10px;flex-wrap:wrap}
@@ -166,11 +167,13 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 
 <!-- NEXT GAME -->
 <style>
-.ng{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:18px 0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.ng{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:18px 0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
 .ng label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
-.ng input,.ng select{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px}
+.ng input,.ng select{display:block;width:100%;height:48px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;margin:0}
+.ng input{-webkit-appearance:none;appearance:none}
+input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:left;margin:0}
 .ng .go{grid-column:1/-1}
-@media(max-width:700px){.ng{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ng .pl{grid-column:1/-1}}
+@media(max-width:700px){.ng{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ng .pl,.ng .rad{grid-column:1/-1}}
 .status{font-size:14px;color:var(--mut);margin:8px 0}
 .status.err{color:var(--warn)}
 .game{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;background:var(--card);border:1px solid var(--line);border-left:6px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0}
@@ -192,7 +195,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
       <div class="pl"><label for="n_place">Ort</label><div style="display:flex;gap:8px"><input id="n_place" list="dlCities" required placeholder="z. B. Köln"><button class="btn" type="button" id="geoBtn" style="flex:none">Standort</button></div></div>
       <div><label for="n_date">Datum</label><input id="n_date" type="date" required></div>
       <div><label for="n_min">Mind. Plätze</label><input id="n_min" type="number" inputmode="numeric" min="0" step="1" value="25000"></div>
-      <div><label for="n_rad">Umkreis</label><select id="n_rad"><option value="50">50 km</option><option value="100" selected>100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
+      <div class="rad"><label for="n_rad">Umkreis</label><select id="n_rad"><option value="50">50 km</option><option value="100" selected>100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
       <div class="go"><button class="btn pri" type="submit" style="width:100%">Spiele suchen</button></div>
     </form>
     <p class="status" id="ngStatus"></p>
