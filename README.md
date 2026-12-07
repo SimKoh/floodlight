@@ -12,7 +12,7 @@ Die Daten liegen nur im Browser des jeweiligen Geräts (localStorage).
 ## Installation aufs iPhone
 
 1. Settings → Pages → *Deploy from a branch* → Branch `main`, Ordner `/ (root)` → Save
-2. Nach ca. 1 Minute ist die App unter `https://simkoh.github.io/Floodlight/` erreichbar
+2. Nach ca. 1 Minute ist die App unter `https://simkoh.github.io/floodlight/` erreichbar
 3. In Safari öffnen → Teilen → **Zum Home-Bildschirm**
 
 ## Datenquellen
