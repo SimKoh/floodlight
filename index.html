@@ -139,6 +139,8 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 .row{display:flex;gap:10px;flex-wrap:wrap}
 .pad{padding-top:22px}
 @media(max-width:600px){.form{grid-template-columns:minmax(0,1fr)}}
+.pick button{display:block;width:100%;text-align:left;margin-top:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-size:15px;line-height:1.35}
+.pick button small{display:block;color:var(--mut);font-size:13px}
 </style>
 <section class="view" id="v-neu">
   <div class="wrap pad">
@@ -147,6 +149,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
       <div class="full"><label for="f_stadium">Stadion *</label><input id="f_stadium" list="dlStadiums" required placeholder="z. B. Signal Iduna Park"><div class="hint">Bekannte Stadien füllen Verein, Stadt, Land und Kapazität automatisch.</div></div>
       <div><label for="f_sport">Sportart</label><select id="f_sport"></select></div>
       <div><label for="f_date">Datum</label><input id="f_date" type="date" required></div>
+      <div class="full" id="fxBox"><button class="btn" type="button" id="fxBtn">Ergebnis abrufen</button><div class="hint" id="fxMsg">Findet das Spiel über Datum und Verein oder Stadion und füllt Spiel, Ergebnis und Wettbewerb aus.</div><div class="pick" id="fxPick"></div></div>
       <div class="full"><label for="f_match">Spiel</label><input id="f_match" placeholder="Heim – Gast"></div>
       <div><label for="f_score">Ergebnis</label><input id="f_score" placeholder="2:1"></div>
       <div><label for="f_comp">Wettbewerb / Liga</label><input id="f_comp" placeholder="Bundesliga"></div>
@@ -180,6 +183,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 .game .meta{grid-column:1/-1;font-size:13px;color:var(--mut)}
 .game a{color:inherit;font-weight:600}
 .seen{font-size:12px;font-weight:600;color:light-dark(#145238,#9fd8b8)}
+.game .add{grid-column:1/-1;justify-self:start;min-height:36px;padding:0 12px;border-radius:8px;border:1px solid var(--line);background:transparent;cursor:pointer;font-size:14px;margin-top:4px}
 </style>
 <section class="view" id="v-next">
   <div class="wrap pad">
@@ -194,21 +198,55 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
     </form>
     <p class="status" id="ngStatus"></p>
     <div id="ngList"></div>
-    <p class="note">Stadiondaten: rund 110 große Stadien (Kapazität gerundet). Spielpläne live von TheSportsDB (kostenloser Zugang, kann unvollständig sein).</p>
+    <p class="note" id="ngSrc"></p>
   </div>
 </section>
 
-<!-- DATEN -->
-<section class="view" id="v-daten">
+<!-- OPTIONEN -->
+<style>
+.opt{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:16px 0}
+.opt h3{font-size:22px;margin-bottom:6px}
+.opt label{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
+.opt input:not([type=checkbox]),.opt select,.opt textarea{width:100%;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:8px 12px}
+.opt .row{margin-top:10px;align-items:center}.opt .row input{flex:1 1 160px;width:auto}
+.opt .chk{display:flex;gap:10px;align-items:center;font-weight:500;margin-top:14px}.opt .chk input{width:22px;height:22px}
+.opt .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.opt a{color:inherit;font-weight:600}
+</style>
+<section class="view" id="v-optionen">
   <div class="wrap pad">
-    <h2>Daten &amp; Backup</h2>
-    <p class="note">Deine Einträge liegen nur in diesem Browser. Kopiere das Backup regelmäßig, z. B. in eine Notiz, und füge es auf einem anderen Gerät wieder ein.</p>
-    <div class="form">
-      <div class="full"><label for="exp">Backup (JSON)</label><textarea id="exp" readonly rows="6"></textarea></div>
-      <div class="full row"><button class="btn pri" id="copyBtn" type="button">Backup kopieren</button><span class="status" id="copyMsg"></span></div>
-      <div class="full"><label for="imp">Backup einfügen</label><textarea id="imp" rows="5" placeholder='{"visits":[ … ]}'></textarea></div>
-      <div class="full row"><button class="btn" id="impBtn" type="button">Importieren (ersetzt alles)</button><span class="status" id="impMsg"></span></div>
+    <h2>Optionen</h2>
+    <div class="opt">
+      <h3>Spieldaten</h3>
+      <p class="note">Mit einem eigenen Schlüssel von API-Football findet Next Game Spiele aus über 1.000 Ligen, auch untere Ligen, und beim Eintragen lassen sich Ergebnisse abrufen. Kostenlos registrieren unter <a href="https://dashboard.api-football.com/register" target="_blank" rel="noopener">dashboard.api-football.com</a> (100 Abfragen pro Tag). Ohne Schlüssel nutzt die App TheSportsDB (nur 1. und 2. Ligen großer Länder).</p>
+      <label for="o_key">API-Football-Schlüssel</label>
+      <div class="row"><input id="o_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Schlüssel einfügen"><button class="btn" id="o_show" type="button">Zeigen</button></div>
+      <div class="row"><button class="btn pri" id="o_save" type="button">Speichern und testen</button><button class="btn" id="o_del" type="button">Löschen</button></div>
+      <p class="status" id="o_status"></p>
+      <p class="note">Der Schlüssel bleibt nur auf diesem Gerät, steht nicht im Backup und wird nur an API-Football gesendet.</p>
     </div>
+    <div class="opt">
+      <h3>Next Game</h3>
+      <div class="two">
+        <div><label for="o_min">Standard: mind. Plätze</label><input id="o_min" type="number" inputmode="numeric" min="0" step="500"></div>
+        <div><label for="o_rad">Standard: Umkreis</label><select id="o_rad"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
+      </div>
+      <label class="chk"><input type="checkbox" id="o_unk"> Spiele ohne bekannte Stadiongröße anzeigen</label>
+    </div>
+    <div class="opt">
+      <h3>Backup</h3>
+      <p class="note">Deine Einträge liegen nur auf diesem Gerät. Kopiere das Backup regelmäßig, z. B. in eine Notiz, und füge es auf einem anderen Gerät wieder ein.</p>
+      <label for="exp">Backup (JSON)</label><textarea id="exp" readonly rows="5"></textarea>
+      <div class="row"><button class="btn pri" id="copyBtn" type="button">Backup kopieren</button><span class="status" id="copyMsg"></span></div>
+      <label for="imp">Backup einfügen</label><textarea id="imp" rows="4" placeholder='{"visits":[ … ]}'></textarea>
+      <div class="row"><button class="btn" id="impBtn" type="button">Importieren (ersetzt alles)</button><span class="status" id="impMsg"></span></div>
+    </div>
+    <div class="opt">
+      <h3>Zwischenspeicher</h3>
+      <p class="note" id="o_cache"></p>
+      <div class="row"><button class="btn" id="o_clear" type="button">Zwischenspeicher leeren</button></div>
+    </div>
+    <p class="note">Datenquellen: Karte © OpenStreetMap-Mitwirkende · Spiele API-Football bzw. TheSportsDB · Ortssuche Open-Meteo.</p>
   </div>
 </section>
 
@@ -222,7 +260,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
   <a href="#start" data-v="start"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><line x1="12" y1="5" x2="12" y2="19"/><circle cx="12" cy="12" r="2.5"/></svg>Grounds</a>
   <a href="#neu" data-v="neu"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>Eintragen</a>
   <a href="#next" data-v="next"><svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Next Game</a>
-  <a href="#daten" data-v="daten"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Backup</a>
+  <a href="#optionen" data-v="optionen"><svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/></svg>Optionen</a>
 </nav>
 
 <datalist id="dlStadiums"></datalist>

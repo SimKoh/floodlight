@@ -144,6 +144,17 @@ try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||!Array.isArray(S.visits))S={visits:SAMPLE.map(x=>({...x}))};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let filt='all',editId=null;
+/* Optionen */
+const OK=KEY+'.opt',AK=KEY+'.afkey';
+let OPT={min:25000,rad:100,unk:true};
+try{OPT={...OPT,...JSON.parse(localStorage.getItem(OK)||'{}')}}catch(_){}
+const saveOpt=()=>{try{localStorage.setItem(OK,JSON.stringify(OPT))}catch(_){}};
+const afKey=()=>{try{return localStorage.getItem(AK)||''}catch(_){return ''}};
+/* Länder: ISO, Name bei API-Football, Name in der App */
+const CTRY={DE:['Germany','Deutschland'],GB:['England','England'],SCO:['Scotland','Schottland'],ES:['Spain','Spanien'],IT:['Italy','Italien'],FR:['France','Frankreich'],NL:['Netherlands','Niederlande'],BE:['Belgium','Belgien'],LU:['Luxembourg','Luxemburg'],PT:['Portugal','Portugal'],AT:['Austria','Österreich'],CH:['Switzerland','Schweiz'],TR:['Turkey','Türkei'],DK:['Denmark','Dänemark'],PL:['Poland','Polen'],CZ:['Czech-Republic','Tschechien'],AR:['Argentina','Argentinien'],BR:['Brazil','Brasilien'],UY:['Uruguay','Uruguay'],CL:['Chile','Chile'],PY:['Paraguay','Paraguay']};
+const isoOfDe=de=>Object.keys(CTRY).find(k=>CTRY[k][1]===de)||null;
+const isoOfEn=en=>Object.keys(CTRY).find(k=>CTRY[k][0]===en)||null;
+const geoCC=iso=>iso==='SCO'?'GB':iso;
 
 $('hdrDate').textContent=new Date().toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'});
 $('f_sport').innerHTML=SPORTS.map(s=>`<option>${esc(s)}</option>`).join('');
@@ -240,6 +251,7 @@ function openForm(id){
   if(!v){$('f_sport').value='Fußball';$('f_date').value=today()}
   coords=v&&v.lat!=null?{lat:v.lat,lng:v.lng}:null;
   $('formTitle').textContent=v?'Ground bearbeiten':'Ground eintragen';
+  $('fxBox').hidden=$('f_sport').value!=='Fußball';$('fxPick').innerHTML='';
   if(location.hash!=='#neu'){skipReset=true;location.hash='neu'}else route();
 }
 let skipReset=false;
@@ -269,13 +281,13 @@ $('geoBtn').addEventListener('click',()=>{const st=$('ngStatus');if(!navigator.g
   st.className='status';st.textContent='Bestimme Standort …';
   navigator.geolocation.getCurrentPosition(p=>{myPos={lat:p.coords.latitude,lng:p.coords.longitude};$('n_place').value='Mein Standort';st.textContent='Standort gefunden.'},()=>{st.className='status err';st.textContent='Standort nicht verfügbar – bitte Freigabe in den Einstellungen prüfen oder Ort eingeben.'},{enableHighAccuracy:false,timeout:10000,maximumAge:600000})});
 async function locate(q){
-  if(q==='Mein Standort'&&myPos)return{...myPos,name:'deinem Standort'};
+  if(q==='Mein Standort'&&myPos)return{...myPos,name:'deinem Standort',iso:null};
   let n=norm(q);n=ALIAS[n]||n;
   const hits=DB.filter(s=>norm(s.c)===n);
-  if(hits.length)return{lat:hits.reduce((a,s)=>a+s.lat,0)/hits.length,lng:hits.reduce((a,s)=>a+s.lng,0)/hits.length,name:hits[0].c};
+  if(hits.length)return{lat:hits.reduce((a,s)=>a+s.lat,0)/hits.length,lng:hits.reduce((a,s)=>a+s.lng,0)/hits.length,name:hits[0].c,iso:isoOfDe(hits[0].co)};
   const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name='+encodeURIComponent(q));
   const j=await r.json();const g=j.results&&j.results[0];
-  return g?{lat:g.latitude,lng:g.longitude,name:g.name+(g.country?', '+g.country:'')}:null;
+  return g?{lat:g.latitude,lng:g.longitude,name:g.name+(g.country?', '+g.country:''),iso:g.country_code||null}:null;
 }
 /* Spielplan: TheSportsDB, Spieltage pro Liga (kostenloser Schlüssel liefert pro Tag nur 3 Spiele, pro Spieltag aber alle) */
 const API='https://www.thesportsdb.com/api/v1/json/123/';
@@ -286,9 +298,49 @@ async function api(path,ttlH){
   const c=CACHE[path];if(c&&Date.now()-c.t<ttlH*3600e3)return c.d;
   const r=await fetch(API+path);if(!r.ok)throw new Error('http '+r.status);
   const d=await r.json();
-  CACHE[path]={t:Date.now(),d};
-  try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){CACHE={};CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}
+  cacheSet(path,d);
   return d;
+}
+function cacheSet(path,d){CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){const keep={};keep[path]=CACHE[path];CACHE=keep;try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}}
+const cacheGet=(path,ttlH)=>{const c=CACHE[path];return c&&Date.now()-c.t<ttlH*3600e3?c:null};
+/* API-Football */
+const AF='https://v3.football.api-sports.io/';
+async function af(path){
+  const k=afKey();if(!k)throw new Error('Kein API-Football-Schlüssel hinterlegt.');
+  let r;try{r=await fetch(AF+path,{headers:{'x-apisports-key':k}})}catch(_){throw new Error('API-Football ist gerade nicht erreichbar (offline?).')}
+  const j=await r.json().catch(()=>({}));
+  const er=j.errors&&(Array.isArray(j.errors)?j.errors:Object.values(j.errors));
+  if(er&&er.length)throw new Error('API-Football: '+er.join(' '));
+  if(!r.ok)throw new Error('API-Football antwortet mit Fehler '+r.status+'.');
+  return j;
+}
+const TZ=(()=>{try{return Intl.DateTimeFormat().resolvedOptions().timeZone||'Europe/Berlin'}catch(_){return 'Europe/Berlin'}})();
+async function fixturesOn(date){
+  const key='afd:'+date,past=date<today();
+  const c=cacheGet(key,past?24:3);if(c)return c.d;
+  const j=await af('fixtures?date='+date+'&timezone='+encodeURIComponent(TZ));
+  const d=(j.response||[]).map(x=>({id:x.fixture.id,dt:x.fixture.date,st:x.fixture.status&&x.fixture.status.short,vid:x.fixture.venue&&x.fixture.venue.id,vn:x.fixture.venue&&x.fixture.venue.name,vc:x.fixture.venue&&x.fixture.venue.city,lg:x.league.name,lc:x.league.country,rd:x.league.round,h:x.teams.home.name,a:x.teams.away.name,gh:x.goals.home,ga:x.goals.away}));
+  cacheSet(key,d);return d;
+}
+async function venuesOf(iso){
+  const key='afv:'+iso;const c=cacheGet(key,24*30);if(c)return c.d;
+  const j=await af('venues?country='+encodeURIComponent(CTRY[iso][0]));
+  const d={};(j.response||[]).forEach(v=>{d[v.id]={n:v.name,c:v.city,cap:v.capacity||0,iso}});
+  cacheSet(key,d);return d;
+}
+async function venueById(id){
+  for(const k in CACHE){if(k.startsWith('afv:')&&CACHE[k].d[id])return CACHE[k].d[id]}
+  const key='afvi:'+id;const c=cacheGet(key,24*30);if(c)return c.d;
+  const j=await af('venues?id='+id);const v=(j.response||[])[0];
+  const d=v?{n:v.name,c:v.city,cap:v.capacity||0,iso:isoOfEn(v.country)}:null;
+  cacheSet(key,d);return d;
+}
+async function geocode(city,iso){
+  if(!city)return null;
+  const key='geo:'+iso+':'+norm(city);const c=cacheGet(key,24*365);if(c)return c.d;
+  let d=null;
+  try{const r=await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=de&name='+encodeURIComponent(city.replace(/\s*\(.*\)\s*/g,' ').trim())+(iso?'&countryCode='+geoCC(iso):''));const j=await r.json();const g=j.results&&j.results[0];if(g)d={lat:g.latitude,lng:g.longitude}}catch(_){return null}
+  cacheSet(key,d);return d;
 }
 const evDay=e=>e.dateEventLocal||e.dateEvent||'';
 const dayDiff=(a,b)=>Math.round((parseD(a)-parseD(b))/864e5);
@@ -323,63 +375,177 @@ function findGame(st,evs){
   const vn=norm(st.n);
   return evs.find(e=>{const v=norm(e.strVenue);return v.length>4&&(v===vn||v.includes(vn)||vn.includes(v))})||null;
 }
-function ngRender(loc,list,games,date){
+let NGL=[];
+function ngRender(rows,withGames,date){
+  NGL=rows;
   const seen=new Set(S.visits.map(groundKey));
   const ds=parseD(date).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'});
-  const rows=games?[...list].sort((a,b)=>(!!b.g-!!a.g)||a.km-b.km):list;
-  $('ngList').innerHTML=rows.length?rows.map(s=>{const g=s.g;const been=seen.has(norm(s.n)+'|'+norm(s.c));
-    const fx=g?`<div class="fx"><b>${esc(g.strHomeTeam)} – ${esc(g.strAwayTeam)}</b>${(g.strTimeLocal||g.strTime)?' · '+esc(String(g.strTimeLocal||g.strTime).slice(0,5))+' Uhr':''}${g.strLeague?' · '+esc(g.strLeague):''}</div>`
-      :`<div class="fx">${games?'Kein Spiel an diesem Tag gefunden.':'Spielplan:'} <a href="https://www.google.com/search?q=${encodeURIComponent(s.t+' Spiel '+ds)}" target="_blank" rel="noopener">${esc(s.t)} am ${esc(ds)} prüfen</a></div>`;
-    return `<article class="game${g?' has':''}"><h3>${esc(s.n)}</h3><div class="km">${nf.format(Math.round(s.km))} km</div>${fx}<div class="meta">${esc(s.t)} · ${esc(s.c)}, ${esc(s.co)} · ${nf.format(s.cap)} Plätze ${been?'· <span class="seen">✓ schon gehoppt</span>':''}</div></article>`}).join('')
-    :`<div class="empty">Kein Stadion mit dieser Mindestgröße im Umkreis. Umkreis vergrößern oder Mindestgröße senken.</div>`;
+  $('ngList').innerHTML=rows.length?rows.map((s,i)=>{const g=s.g;const been=seen.has(norm(s.name)+'|'+norm(s.city));
+    const fx=g?`<div class="fx"><b>${esc(g.h)} – ${esc(g.a)}</b>${g.score?' · '+esc(g.score):''}${g.time?' · '+esc(g.time)+' Uhr':''}${g.lg?' · '+esc(g.lg):''}</div>`
+      :`<div class="fx">${withGames?'Kein Spiel an diesem Tag gefunden.':'Spielplan:'} <a href="https://www.google.com/search?q=${encodeURIComponent((s.team||s.name)+' Spiel '+ds)}" target="_blank" rel="noopener">${esc(s.team||s.name)} am ${esc(ds)} prüfen</a></div>`;
+    const cap=s.cap?nf.format(s.cap)+' Plätze':'Größe unbekannt';
+    return `<article class="game${g?' has':''}"><h3>${esc(s.name)}</h3><div class="km">${nf.format(Math.round(s.km))} km</div>${fx}<div class="meta">${s.team&&!g?esc(s.team)+' · ':''}${esc(s.city)}${s.co?', '+esc(s.co):''} · ${cap} ${been?'· <span class="seen">✓ schon gehoppt</span>':''}</div>${g?`<button class="add" type="button" data-add="${i}">Als besucht eintragen</button>`:''}</article>`}).join('')
+    :`<div class="empty">Kein passendes Spiel oder Stadion im Umkreis. Umkreis vergrößern oder Mindestgröße senken.</div>`;
 }
+function prefill(o){
+  openFormFresh();
+  const set=(k,v)=>{if(v!=null&&v!=='')$('f_'+k).value=v};
+  set('stadium',o.stadium);set('team',o.team);set('city',o.city);set('country',o.country);set('date',o.date);set('match',o.match);set('score',o.score);set('comp',o.comp);set('cap',o.cap||'');
+  if(o.lat!=null)coords={lat:o.lat,lng:o.lng};
+  skipReset=true;location.hash='neu';
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(!b)return;const s=NGL[+b.dataset.add];if(!s||!s.g)return;
+  prefill({stadium:s.name,team:s.g.h,city:s.city,country:s.co,date:$('n_date').value,match:s.g.h+' – '+s.g.a,score:s.g.score||'',comp:s.g.lg,cap:s.cap,lat:s.lat,lng:s.lng})});
+const ngSrcNote=()=>{$('ngSrc').textContent=afKey()?'Spiele: API-Football (alle Ligen, Stadiongröße laut API-Football). Eine Suche kostet meist 1 Abfrage, beim ersten Mal pro Land eine mehr.':'Spiele: TheSportsDB (nur 1. und 2. Ligen großer Länder, Stadien aus der App-Liste). Für untere Ligen und mehr Länder unter Optionen einen API-Football-Schlüssel hinterlegen.'};
+async function pool(items,n,fn){let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}};await Promise.all(Array.from({length:Math.min(n,items.length)},run))}
+async function ngAF(loc,date,min,r,st){
+  const isos=new Set();if(loc.iso&&CTRY[loc.iso])isos.add(loc.iso);
+  DB.forEach(s=>{if(dist(loc,s)<=r+100){const i=isoOfDe(s.co);if(i)isos.add(i)}});
+  if(!isos.size){const near=[...DB].sort((a,b)=>dist(loc,a)-dist(loc,b))[0];const i=near&&isoOfDe(near.co);if(i)isos.add(i)}
+  st.textContent='Lade Spiele des Tages …';
+  const fx=await fixturesOn(date);
+  const vm={};
+  for(const iso of isos){st.textContent='Lade Stadien ('+CTRY[iso][1]+') …';try{Object.assign(vm,await venuesOf(iso))}catch(err){if(/Schlüssel|request|limit|plan/i.test(err.message))throw err}}
+  const isoSet=new Set(isos);
+  const cands=[];
+  fx.forEach(f=>{let v=f.vid&&vm[f.vid];
+    if(!v){const i=isoOfEn(f.lc);if(!i||!isoSet.has(i))return;v={n:f.vn,c:f.vc,cap:0,iso:i}}
+    if(v.cap?v.cap<min:!(OPT.unk||min<=0))return;
+    cands.push({f,v})});
+  const keys=[...new Set(cands.map(x=>(x.f.vid||'')+'|'+norm(x.v.n||x.f.vn)+'|'+norm(x.v.c||x.f.vc)))];
+  const pos={};let done=0;
+  await pool(keys,6,async k=>{const x=cands.find(c=>(c.f.vid||'')+'|'+norm(c.v.n||c.f.vn)+'|'+norm(c.v.c||c.f.vc)===k);
+    const nm=norm(x.v.n||x.f.vn);const d=DB.find(s=>norm(s.n)===nm);
+    pos[k]=d?{lat:d.lat,lng:d.lng}:await geocode(x.v.c||x.f.vc,x.v.iso);
+    done++;if(done%5===0)st.textContent=`Ordne Stadien zu … ${done}/${keys.length}`});
+  const rows=[];
+  cands.forEach(x=>{const k=(x.f.vid||'')+'|'+norm(x.v.n||x.f.vn)+'|'+norm(x.v.c||x.f.vc);const p=pos[k];if(!p)return;const km=dist(loc,p);if(km>r)return;
+    const fin=['FT','AET','PEN'].includes(x.f.st)&&x.f.gh!=null;
+    rows.push({name:x.v.n||x.f.vn||'Unbekanntes Stadion',city:x.v.c||x.f.vc||'',co:CTRY[x.v.iso]?CTRY[x.v.iso][1]:'',cap:x.v.cap,km,lat:p.lat,lng:p.lng,
+      g:{h:x.f.h,a:x.f.a,time:String(x.f.dt||'').slice(11,16),lg:x.f.lg,score:fin?x.f.gh+':'+x.f.ga:''}})});
+  rows.sort((a,b)=>a.km-b.km||String(a.g.time).localeCompare(String(b.g.time)));
+  return rows;
+}
+async function ngTSDB(loc,date,min,r,st,list){
+  const lids=[...new Set(list.flatMap(s=>LEAGUES[s.co]||[]))];
+  if(!lids.length)return{rows:list.map(dbRow),games:false,msg:'Für diese Region gibt es ohne API-Football-Schlüssel keinen Live-Spielplan – prüfe die Links.'};
+  st.textContent=`Lade Spielplan für ${lids.length} ${lids.length===1?'Liga':'Ligen'} …`;
+  let evs=[],fails=0;
+  for(const id of lids){try{evs=evs.concat(await leagueDay(id,date))}catch(_){fails++}}
+  if(fails===lids.length)return{rows:list.map(dbRow),games:false,msg:'Der Live-Spielplan ist gerade nicht erreichbar – später nochmal versuchen oder die Links prüfen.'};
+  const rows=list.map(s=>{const e=LEAGUES[s.co]?findGame(s,evs):null;const row=dbRow(s);
+    if(e){const fin=e.intHomeScore!=null&&e.intHomeScore!==''&&evDay(e)<today();row.g={h:e.strHomeTeam,a:e.strAwayTeam,time:String(e.strTimeLocal||e.strTime||'').slice(0,5),lg:e.strLeague,score:fin?e.intHomeScore+':'+e.intAwayScore:''}}
+    return row});
+  rows.sort((a,b)=>(!!b.g-!!a.g)||a.km-b.km);
+  return{rows,games:true,msg:fails?fails+' Liga(en) nicht erreichbar.':''};
+}
+const dbRow=s=>({name:s.n,team:s.t,city:s.c,co:s.co,cap:s.cap,km:s.km,lat:s.lat,lng:s.lng,g:null});
 $('ng').addEventListener('submit',async e=>{
   e.preventDefault();
   const st=$('ngStatus');st.className='status';st.textContent='Suche Ort …';$('ngList').innerHTML='';
   const place=$('n_place').value.trim(),date=$('n_date').value,min=+$('n_min').value||0,r=+$('n_rad').value;
-  try{if(place!=='Mein Standort')localStorage.setItem(KEY+'.ng',JSON.stringify({place,min,r}))}catch(_){}
+  try{if(place!=='Mein Standort')localStorage.setItem(KEY+'.ng',JSON.stringify({place}))}catch(_){}
   let loc=null;
   try{loc=await locate(place)}catch(_){loc=null}
   if(!loc){st.className='status err';st.textContent='Ort nicht gefunden. Prüfe die Schreibweise oder wähle eine Stadt aus der Liste.';return}
-  const list=DB.filter(s=>s.cap>=min).map(s=>({...s,km:dist(loc,s)})).filter(s=>s.km<=r).sort((a,b)=>a.km-b.km);
-  st.textContent=`${list.length} Stadien ab ${nf.format(min)} Plätzen im Umkreis von ${r} km um ${loc.name}. Lade Spielplan …`;
-  ngRender(loc,list,null,date);
-  if(!list.length){st.textContent=`Um ${loc.name} gibt es kein passendes Stadion.`;return}
   const ds=parseD(date).toLocaleDateString('de-DE',{day:'numeric',month:'long'});
-  const lids=[...new Set(list.flatMap(s=>LEAGUES[s.co]||[]))];
-  if(!lids.length){st.className='status err';st.textContent=`${list.length} Stadien um ${loc.name}. Für diese Region gibt es keinen Live-Spielplan – prüfe die Links.`;return}
-  st.textContent=`${list.length} Stadien um ${loc.name}. Lade Spielplan für ${lids.length} ${lids.length===1?'Liga':'Ligen'} …`;
-  let evs=[],fails=0;
-  for(const id of lids){try{evs=evs.concat(await leagueDay(id,date))}catch(_){fails++}}
-  if(fails===lids.length){st.className='status err';st.textContent=`${list.length} Stadien um ${loc.name}. Der Live-Spielplan ist gerade nicht erreichbar – später nochmal versuchen oder die Links prüfen.`;return}
-  list.forEach(s=>s.g=LEAGUES[s.co]?findGame(s,evs):null);
-  const n=list.filter(s=>s.g).length;
-  st.textContent=`${n} ${n===1?'Spiel':'Spiele'} am ${ds} · ${list.length} Stadien um ${loc.name} · Spielplan: TheSportsDB (1. und 2. Liga, Zeiten Ortszeit)${fails?' · '+fails+' Liga(en) nicht erreichbar':''}.`;
-  ngRender(loc,list,evs,date);
+  if(afKey()){
+    try{
+      const rows=await ngAF(loc,date,min,r,st);
+      st.textContent=`${rows.length} ${rows.length===1?'Spiel':'Spiele'} am ${ds} im Umkreis von ${r} km um ${loc.name} · Stadien ab ${nf.format(min)} Plätzen${OPT.unk?' (oder Größe unbekannt)':''} · Zeiten in deiner Zeitzone.`;
+      ngRender(rows,true,date);return;
+    }catch(err){st.className='status err';st.textContent=err.message+' Ich versuche es mit TheSportsDB.';}
+  }
+  const list=DB.filter(s=>s.cap>=min).map(s=>({...s,km:dist(loc,s)})).filter(s=>s.km<=r).sort((a,b)=>a.km-b.km);
+  if(!list.length){st.className='status';st.textContent=`Um ${loc.name} gibt es in der App-Liste kein passendes Stadion.`;ngRender([],false,date);return}
+  const prev=st.className==='status err'?st.textContent+' ':'';
+  ngRender(list.map(dbRow),false,date);
+  const res=await ngTSDB(loc,date,min,r,st,list);
+  const n=res.rows.filter(x=>x.g).length;
+  st.className=res.games?'status':'status err';
+  st.textContent=prev+(res.games?`${n} ${n===1?'Spiel':'Spiele'} am ${ds} · ${list.length} Stadien um ${loc.name} · TheSportsDB (1. und 2. Liga, Ortszeit). ${res.msg}`:`${list.length} Stadien um ${loc.name}. ${res.msg}`);
+  ngRender(res.rows,res.games,date);
 });
 
-/* backup */
+/* Ergebnis abrufen */
+function teamHit(q,name){const a=norm(q),b=norm(name);if(!a||!b)return false;if(a.includes(b)||b.includes(a))return true;
+  const t=a.split(' ').filter(x=>x.length>=4&&!GEN.has(x));const bt=new Set(b.split(' '));return t.some(x=>bt.has(x))}
+$('f_sport').addEventListener('change',()=>{$('fxBox').hidden=$('f_sport').value!=='Fußball'});
+$('fxBtn').addEventListener('click',async()=>{
+  const msg=$('fxMsg'),pick=$('fxPick');pick.innerHTML='';
+  if(!afKey()){msg.textContent='Dafür unter Optionen einen API-Football-Schlüssel hinterlegen.';return}
+  const date=$('f_date').value;if(!date){msg.textContent='Bitte zuerst das Datum eintragen.';return}
+  const team=$('f_team').value,match=$('f_match').value,stad=$('f_stadium').value;
+  if(!team&&!match&&!stad){msg.textContent='Bitte Stadion, Heimverein oder Spiel eintragen, damit ich das Spiel finde.';return}
+  msg.textContent='Suche Spiele vom '+parseD(date).toLocaleDateString('de-DE')+' …';
+  let fx;try{fx=await fixturesOn(date)}catch(err){msg.textContent=err.message;return}
+  const parts=match.split(/\s+[-–:]\s+|\s+vs\.?\s+/i).filter(Boolean);
+  const sc=f=>{let p=0;if(team){if(teamHit(team,f.h))p+=4;else if(teamHit(team,f.a))p+=1}
+    parts.forEach(x=>{if(teamHit(x,f.h)||teamHit(x,f.a))p+=2});
+    if(stad&&f.vn&&(norm(f.vn).includes(norm(stad))||norm(stad).includes(norm(f.vn))))p+=3;return p};
+  const hits=fx.map(f=>({f,p:sc(f)})).filter(x=>x.p>0).sort((a,b)=>b.p-a.p).slice(0,6);
+  if(!hits.length){msg.textContent='Kein passendes Spiel an diesem Tag gefunden. Prüfe Datum und Vereinsnamen.';return}
+  msg.textContent=hits.length===1?'Gefunden – zum Übernehmen antippen:':'Welches Spiel war es? Zum Übernehmen antippen:';
+  pick.innerHTML=hits.map((x,i)=>{const f=x.f;const res=f.gh!=null?' '+f.gh+':'+f.ga:'';return `<button type="button" data-fx="${i}">${esc(f.h)} – ${esc(f.a)}${esc(res)}<small>${esc(f.lg)}${f.vn?' · '+esc(f.vn):''}${f.vc?', '+esc(f.vc):''}</small></button>`}).join('');
+  pick.onclick=async ev=>{const b=ev.target.closest('[data-fx]');if(!b)return;const f=hits[+b.dataset.fx].f;
+    $('f_match').value=f.h+' – '+f.a;
+    if(f.gh!=null&&['FT','AET','PEN'].includes(f.st))$('f_score').value=f.gh+':'+f.ga;
+    $('f_comp').value=f.lg+(f.rd?' · '+f.rd:'');
+    if(!$('f_team').value)$('f_team').value=f.h;
+    if(!$('f_stadium').value&&f.vn)$('f_stadium').value=f.vn;
+    if(!$('f_city').value&&f.vc)$('f_city').value=f.vc;
+    const iso=isoOfEn(f.lc);if(!$('f_country').value&&iso)$('f_country').value=CTRY[iso][1];
+    pick.innerHTML='';
+    let note='Übernommen. Zuschauerzahlen liefert API-Football nicht – bitte selbst eintragen.';
+    if(!$('f_cap').value&&f.vid){try{const v=await venueById(f.vid);if(v&&v.cap)$('f_cap').value=v.cap}catch(_){}}
+    if(f.gh==null||!['FT','AET','PEN'].includes(f.st))note='Spiel übernommen, ein Endergebnis gibt es noch nicht. Zuschauerzahlen liefert API-Football nicht – bitte selbst eintragen.';
+    msg.textContent=note};
+});
+
+/* Optionen & Backup */
 function fillExp(){$('exp').value=JSON.stringify(S,null,1)}
+function fillOpt(){
+  const k=afKey();$('o_key').value=k;$('o_key').type='password';$('o_show').textContent='Zeigen';
+  $('o_status').className='status';$('o_status').textContent=k?'Schlüssel hinterlegt.':'Kein Schlüssel hinterlegt.';
+  $('o_min').value=OPT.min;$('o_rad').value=String(OPT.rad);$('o_unk').checked=!!OPT.unk;
+  const n=Object.keys(CACHE).length;let kb=0;try{kb=Math.round((localStorage.getItem(CK)||'').length/1024)}catch(_){}
+  $('o_cache').textContent=n?`${n} gespeicherte Abfragen (ca. ${nf.format(kb)} KB): Spieltage, Stadien und Orte. Spart Abfragen bei API-Football.`:'Leer.';
+}
+$('o_show').addEventListener('click',()=>{const i=$('o_key');i.type=i.type==='password'?'text':'password';$('o_show').textContent=i.type==='password'?'Zeigen':'Verbergen'});
+$('o_save').addEventListener('click',async()=>{const k=$('o_key').value.trim();const st=$('o_status');st.className='status';
+  if(!k){st.textContent='Bitte zuerst einen Schlüssel einfügen.';return}
+  try{localStorage.setItem(AK,k)}catch(_){st.className='status err';st.textContent='Speichern nicht möglich (Speicher blockiert).';return}
+  st.textContent='Gespeichert. Teste Verbindung …';ngSrcNote();
+  try{const j=await af('status');const R=j.response||{};const q=R.requests||{},sub=R.subscription||{};
+    st.textContent=`Verbunden · Tarif ${sub.plan||'?'} · heute ${q.current??'?'} von ${q.limit_day??'?'} Abfragen genutzt.`}
+  catch(err){st.className='status err';st.textContent=err.message}});
+$('o_del').addEventListener('click',()=>{try{localStorage.removeItem(AK)}catch(_){}fillOpt();ngSrcNote()});
+$('o_min').addEventListener('change',()=>{OPT.min=Math.max(0,+$('o_min').value||0);saveOpt();$('n_min').value=OPT.min});
+$('o_rad').addEventListener('change',()=>{OPT.rad=+$('o_rad').value;saveOpt();$('n_rad').value=String(OPT.rad)});
+$('o_unk').addEventListener('change',()=>{OPT.unk=$('o_unk').checked;saveOpt()});
+$('o_clear').addEventListener('click',()=>{CACHE={};try{localStorage.removeItem(CK)}catch(_){}fillOpt()});
 $('copyBtn').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(S));$('copyMsg').textContent='Kopiert.'}catch(_){$('exp').select();$('copyMsg').textContent='Text ist markiert – bitte manuell kopieren.'}});
 $('impBtn').addEventListener('click',()=>{try{const o=JSON.parse($('imp').value);if(!o||!Array.isArray(o.visits))throw 0;o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits};save();$('impMsg').textContent=o.visits.length+' Einträge importiert.';$('imp').value='';fillExp();render()}catch(_){$('impMsg').textContent='Das ist kein gültiges Backup.'}});
 
 /* routing */
-const VIEWS=['start','neu','next','daten'];
+const VIEWS=['start','neu','next','optionen'];
 function route(){
-  const h=location.hash.slice(1);const v=VIEWS.includes(h)?h:'start';
+  let h=location.hash.slice(1);if(h==='daten')h='optionen';const v=VIEWS.includes(h)?h:'start';
   VIEWS.forEach(x=>$('v-'+x).classList.toggle('on',x===v));
   document.querySelectorAll('.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
   if(v!=='neu')editId=null;
   if(v==='neu'&&!skipReset&&!editId)openFormFresh();
   skipReset=false;
   if(v==='start')render();
-  if(v==='daten')fillExp();
+  if(v==='optionen'){fillExp();fillOpt()}
+  if(v==='next')ngSrcNote();
   window.scrollTo(0,0);
 }
-function openFormFresh(){F.forEach(k=>$('f_'+k).value='');$('f_sport').value='Fußball';$('f_date').value=today();coords=null;$('formTitle').textContent='Ground eintragen'}
+function openFormFresh(){F.forEach(k=>$('f_'+k).value='');$('f_sport').value='Fußball';$('f_date').value=today();coords=null;$('formTitle').textContent='Ground eintragen';$('fxBox').hidden=false;$('fxPick').innerHTML='';$('fxMsg').textContent='Findet das Spiel über Datum und Verein oder Stadion und füllt Spiel, Ergebnis und Wettbewerb aus.'}
 window.addEventListener('hashchange',route);
 $('n_date').value=today();
-try{const p=JSON.parse(localStorage.getItem(KEY+'.ng')||'null');if(p){$('n_place').value=p.place||'';$('n_min').value=p.min??25000;$('n_rad').value=String(p.r||100)}}catch(_){}
+$('n_min').value=OPT.min;$('n_rad').value=String(OPT.rad);
+try{const p=JSON.parse(localStorage.getItem(KEY+'.ng')||'null');if(p&&p.place)$('n_place').value=p.place}catch(_){}
 route();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
