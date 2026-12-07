@@ -1,5 +1,5 @@
 // Floodlight Service Worker: App offline verfügbar machen
-const CACHE = 'floodlight-v3';
+const CACHE = 'floodlight-v4';
 const SHELL = ['./', './index.html', './app.js', './manifest.webmanifest'];
 const ICONS = ['./icon-180.png', './icon-192.png', './icon-512.png'];
 const CDN = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];

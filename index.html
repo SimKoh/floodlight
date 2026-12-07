@@ -123,7 +123,6 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
       <input id="q" type="search" placeholder="Stadion, Verein, Stadt suchen" aria-label="Suche">
       <div class="chips" id="chips"></div>
     </div>
-    <p class="note" id="sampleNote" hidden>Die drei Einträge mit „Beispiel“ sind Muster. <button id="rmSample">Beispiele entfernen</button></p>
     <div id="list"></div>
   </div>
 </section>
@@ -218,12 +217,10 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
     <h2>Optionen</h2>
     <div class="opt">
       <h3>Spieldaten</h3>
-      <p class="note">Mit einem eigenen Schlüssel von API-Football findet Next Game Spiele aus über 1.000 Ligen, auch untere Ligen, und beim Eintragen lassen sich Ergebnisse abrufen. Kostenlos registrieren unter <a href="https://dashboard.api-football.com/register" target="_blank" rel="noopener">dashboard.api-football.com</a> (100 Abfragen pro Tag). Ohne Schlüssel nutzt die App TheSportsDB (nur 1. und 2. Ligen großer Länder).</p>
-      <label for="o_key">API-Football-Schlüssel</label>
-      <div class="row"><input id="o_key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Schlüssel einfügen"><button class="btn" id="o_show" type="button">Zeigen</button></div>
-      <div class="row"><button class="btn pri" id="o_save" type="button">Speichern und testen</button><button class="btn" id="o_del" type="button">Löschen</button></div>
-      <p class="status" id="o_status"></p>
-      <p class="note">Der Schlüssel bleibt nur auf diesem Gerät, steht nicht im Backup und wird nur an API-Football gesendet.</p>
+      <p class="note">Next Game und „Ergebnis abrufen“ nutzen zwei kostenlose Quellen ohne Anmeldung:</p>
+      <p class="note"><b>ESPN</b>: 1. und 2. Ligen vieler Länder (u. a. Deutschland, England bis 5. Liga, Spanien, Italien, Frankreich, Niederlande, Belgien 1. Liga, Österreich, Argentinien, Brasilien), nationale Pokale und Europapokal – mit Stadion, Ergebnis und teils Zuschauerzahl.</p>
+      <p class="note"><b>OpenLigaDB</b>: 3. Liga, Regionalliga Bayern, Nord und Nordost, Oberliga Niederrhein und Hessen, NOFV-Oberligen – von Fans gepflegt, daher nicht immer vollständig.</p>
+      <p class="note">Nicht abgedeckt: Belgiens 2. Liga, Regionalliga West und Südwest, die meisten Oberligen, Schweiz und Polen.</p>
     </div>
     <div class="opt">
       <h3>Next Game</h3>

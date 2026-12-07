@@ -6,7 +6,7 @@ Groundhopping-Logbuch als Web-App fürs iPhone.
 - **Karte:** alle besuchten Stadien auf einer zoombaren Straßenkarte, offene Stadien grau
 - **Next Game:** Fußballspiele in der Nähe finden – nach Ort oder Standort, Datum, Mindestgröße des Stadions und Umkreis
 - **Ergebnis abrufen:** beim Eintragen Spiel, Ergebnis und Wettbewerb automatisch übernehmen
-- **Optionen:** API-Football-Schlüssel, Standardwerte für Next Game, Backup, Zwischenspeicher
+- **Optionen:** Datenquellen, Standardwerte für Next Game, Backup, Zwischenspeicher
 
 Die Daten liegen nur im Browser des jeweiligen Geräts (localStorage).
 
@@ -19,6 +19,6 @@ Die Daten liegen nur im Browser des jeweiligen Geräts (localStorage).
 ## Datenquellen
 
 - Karte: © OpenStreetMap-Mitwirkende
-- Spielpläne: [API-Football](https://www.api-football.com) mit eigenem Schlüssel (unter Optionen, bleibt nur auf dem Gerät), sonst [TheSportsDB](https://www.thesportsdb.com) (nur 1. und 2. Ligen großer Länder)
+- Spielpläne: ESPN (öffentliche Scoreboards, 1. und 2. Ligen vieler Länder, Pokale, Europapokal) und [OpenLigaDB](https://www.openligadb.de) (3. Liga, einige Regional- und Oberligen)
 - Ortssuche: [Open-Meteo Geocoding](https://open-meteo.com)
 - Stadiondaten: rund 110 große Stadien, Kapazitäten gerundet
