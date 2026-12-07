@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Floodlight">
 <meta name="theme-color" content="#0d3b28">
 <title>Floodlight</title>
@@ -39,7 +39,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 <body>
 
 <style>
-.top{background:var(--pitch);color:var(--chalk);padding-top:env(safe-area-inset-top)}
+.top{background:var(--pitch);color:var(--chalk);padding-top:env(safe-area-inset-top,0px)}
 .top .wrap{display:flex;align-items:center;justify-content:space-between;min-height:56px}
 .brand{font-family:"Barlow Condensed";font-weight:800;font-size:24px;letter-spacing:.02em;display:flex;gap:10px;align-items:center}
 .brand svg{width:26px;height:26px}
@@ -153,7 +153,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
       <div class="full"><label for="f_match">Spiel</label><input id="f_match" placeholder="Heim – Gast"></div>
       <div><label for="f_score">Ergebnis</label><input id="f_score" placeholder="2:1"></div>
       <div><label for="f_comp">Wettbewerb / Liga</label><input id="f_comp" placeholder="Bundesliga"></div>
-      <div><label for="f_spec">Zuschauer</label><input id="f_spec" type="number" inputmode="numeric" min="0" placeholder="81365"></div>
+      <div><label for="f_spec">Zuschauer</label><input id="f_spec" type="number" inputmode="numeric" min="0" placeholder="81365"><div class="hint" id="specSrc"></div></div>
       <div><label for="f_cap">Kapazität</label><input id="f_cap" type="number" inputmode="numeric" min="0"></div>
       <div><label for="f_team">Heimverein</label><input id="f_team"></div>
       <div><label for="f_city">Stadt</label><input id="f_city"></div>
@@ -222,7 +222,7 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
       <h3>Spieldaten</h3>
       <p class="note">Next Game und „Ergebnis abrufen“ nutzen zwei kostenlose Quellen ohne Anmeldung:</p>
       <p class="note"><b>ESPN</b>: 1. und 2. Ligen vieler Länder (u. a. Deutschland, England bis 5. Liga, Spanien, Italien, Frankreich, Niederlande, Belgien 1. Liga, Österreich, Argentinien, Brasilien), nationale Pokale und Europapokal – mit Stadion, Ergebnis und teils Zuschauerzahl.</p>
-      <p class="note"><b>OpenLigaDB</b>: 3. Liga, Regionalliga Bayern, Nord und Nordost, Oberliga Niederrhein und Hessen, NOFV-Oberligen – von Fans gepflegt, daher nicht immer vollständig.</p>
+      <p class="note"><b>OpenLigaDB</b>: Bundesliga, 2. und 3. Liga (oft mit Zuschauerzahl), Regionalliga Bayern, Nord und Nordost, Oberliga Niederrhein und Hessen, NOFV-Oberligen – von Fans gepflegt, daher nicht immer vollständig.</p>
       <p class="note">Nicht abgedeckt: Belgiens 2. Liga, Regionalliga West und Südwest, die meisten Oberligen, Schweiz und Polen.</p>
     </div>
     <div class="opt">
