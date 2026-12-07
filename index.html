@@ -191,7 +191,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
     <form class="ng" id="ng">
       <div class="pl"><label for="n_place">Ort</label><div style="display:flex;gap:8px"><input id="n_place" list="dlCities" required placeholder="z. B. Köln"><button class="btn" type="button" id="geoBtn" style="flex:none">Standort</button></div></div>
       <div><label for="n_date">Datum</label><input id="n_date" type="date" required></div>
-      <div><label for="n_min">Mind. Plätze</label><input id="n_min" type="number" inputmode="numeric" min="0" step="1000" value="25000"></div>
+      <div><label for="n_min">Mind. Plätze</label><input id="n_min" type="number" inputmode="numeric" min="0" step="1" value="25000"></div>
       <div><label for="n_rad">Umkreis</label><select id="n_rad"><option value="50">50 km</option><option value="100" selected>100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
       <div class="go"><button class="btn pri" type="submit" style="width:100%">Spiele suchen</button></div>
     </form>
@@ -225,7 +225,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
     <div class="opt">
       <h3>Next Game</h3>
       <div class="two">
-        <div><label for="o_min">Standard: mind. Plätze</label><input id="o_min" type="number" inputmode="numeric" min="0" step="500"></div>
+        <div><label for="o_min">Standard: mind. Plätze</label><input id="o_min" type="number" inputmode="numeric" min="0" step="1"></div>
         <div><label for="o_rad">Standard: Umkreis</label><select id="o_rad"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
       </div>
       <label class="chk"><input type="checkbox" id="o_unk"> Spiele ohne bekannte Stadiongröße anzeigen</label>
