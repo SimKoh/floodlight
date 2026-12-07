@@ -254,6 +254,17 @@ $('f_stadium').addEventListener('input',()=>{
   [['team',s.t],['city',s.c],['country',s.co],['cap',s.cap]].forEach(([k,val])=>{if(!$('f_'+k).value)$('f_'+k).value=val});
   coords={lat:s.lat,lng:s.lng};
 });
+$('f_team').addEventListener('change',async()=>{
+  const t=$('f_team').value.trim();if(!t||($('f_stadium').value&&$('f_cap').value&&coords))return;
+  const d=DB.find(s=>s.t.split('/').some(x=>norm(x)===norm(t)));
+  const w=d?{name:d.n,city:d.c,cap:d.cap,lat:d.lat,lng:d.lng}:await clubInfo(t);
+  if(!w){$('fxMsg').textContent='Zu „'+t+'“ habe ich kein Stadion gefunden – trag Stadion und Stadt einfach selbst ein.';return}
+  if(!$('f_stadium').value&&w.name)$('f_stadium').value=w.name;
+  if(!$('f_city').value&&w.city)$('f_city').value=w.city;
+  if(!$('f_cap').value&&w.cap)$('f_cap').value=w.cap;
+  if(!coords)coords={lat:w.lat,lng:w.lng};
+  $('fxMsg').textContent='Stadion zu „'+t+'“ übernommen'+(d?'.':' (aus Wikidata) – bitte kurz prüfen.');
+});
 $('f').addEventListener('submit',e=>{
   e.preventDefault();
   const o={};F.forEach(k=>o[k]=$('f_'+k).value.trim());
@@ -330,12 +341,55 @@ async function gamesOn(date,isos){
 const TEAMSTOP=new Set(['fc','sv','tsv','sc','vfl','vfb','vfr','spvgg','ssv','fsv','tus','sg','sv','1','ii','u23','u21','am','kickers','fortuna','preussen','hansa','rot','weiss','blau','eintracht','borussia','dynamo','alemannia','union','viktoria','energie','carl','zeiss','chemie','lok','lokomotive','stuttgarter','wacker','teutonia','germania','sportfreunde','sf','bsg','bfc','fv','jahn','olympia','arminia','holstein','werder','schalke','bayern','munchen','ev','e','v','de','la','cf','cd','ud','ac','as','ssc','club','real','atletico','deportivo','united','city','town','athletic','rovers','wanderers','sporting','racing','olympique','stade','royal','kv','krc','kaa','rsc','sk','fk','afc']);
 function dbFor(f){const vn=norm(f.vn);
   return (vn&&DB.find(s=>{const n=norm(s.n);return n===vn||(n.length>5&&vn.includes(n))||(vn.length>5&&n.includes(vn))}))||DB.find(s=>s.t.split('/').some(t=>{const a=norm(t),b=norm(f.h);return a&&b&&(a===b||(a.length>5&&b.includes(a))||(b.length>5&&a.includes(b)))}))||null}
+/* Vereinsliste: Wikidata (Heimstadion, Ort, Kapazität, Koordinaten), auf dem Gerät gespeichert */
+const WD='https://www.wikidata.org/w/api.php?format=json&origin=*&';
+const wdVal=x=>x&&x.mainsnak&&x.mainsnak.datavalue&&x.mainsnak.datavalue.value;
+const wdClaims=(e,p)=>((e&&e.claims&&e.claims[p])||[]).filter(x=>x.rank!=='deprecated');
+const wdPick=(e,p)=>{const c=wdClaims(e,p);return c.find(x=>x.rank==='preferred')||c[c.length-1]||null};
+const wdIds=(e,p)=>wdClaims(e,p).map(x=>(wdVal(x)||{}).id).filter(Boolean);
+const wdId=(e,p)=>{const x=wdPick(e,p);return x&&wdVal(x)&&wdVal(x).id||null};
+const wdCoord=e=>{const x=wdPick(e,'P625');const v=x&&wdVal(x);return v&&v.latitude!=null?{lat:v.latitude,lng:v.longitude}:null};
+const wdQty=(e,p)=>{const x=wdPick(e,p);const v=x&&wdVal(x);return v&&v.amount?Math.round(+v.amount):0};
+const wdLabel=e=>e&&e.labels?((e.labels.de||e.labels.en||{}).value||''):'';
+async function wdGet(ids){if(!ids.length)return{};const j=await getJSON(WD+'action=wbgetentities&props=claims|labels|descriptions&languages=de|en&ids='+ids.join('|'));return j.entities||{}}
+const CLUB_RX=/fußball|fussball|football|soccer|voetbal|futbol|fútbol|calcio/i;
+function wdIsClub(e){const p31=wdIds(e,'P31');const ds=e&&e.descriptions?((e.descriptions.de||e.descriptions.en||{}).value||''):'';
+  return p31.includes('Q476028')||p31.includes('Q103229495')||p31.includes('Q1194951')||(wdIds(e,'P641').includes('Q2736')&&!/spieler|player|trainer|coach/i.test(ds))||(CLUB_RX.test(ds)&&/verein|club|klub|mannschaft|team|reserve/i.test(ds))}
+async function clubInfo(name){
+  if(!name)return null;
+  const key='club:'+norm(name);const c=cacheGet(key,24*60);if(c)return c.d;
+  let d=null;
+  try{
+    const sr=await getJSON(WD+'action=wbsearchentities&type=item&limit=7&language=de&uselang=de&search='+encodeURIComponent(name));
+    const ids=(sr.search||[]).map(x=>x.id);
+    const E=await wdGet(ids);
+    const club=ids.map(i=>E[i]).find(wdIsClub);
+    if(club){
+      const vId=wdId(club,'P115');const V=vId?(await wdGet([vId]))[vId]:null;
+      const cId=wdId(V,'P131')||wdId(club,'P159')||wdId(club,'P131');const C=cId?(await wdGet([cId]))[cId]:null;
+      const p=wdCoord(V)||wdCoord(club)||wdCoord(C);
+      if(p)d={lat:p.lat,lng:p.lng,cap:wdQty(V,'P1083'),name:wdLabel(V),city:wdLabel(C),src:'wd'};
+    }
+  }catch(_){return null}
+  cacheSet(key,d);return d;
+}
+/* eigene Grounds als bekannte Stadien */
+function myGround(f){const h=norm(f.h),vn=norm(f.vn);
+  const v=S.visits.find(x=>x.lat!=null&&x.lat!==''&&((h&&norm(x.team)===h)||(vn&&norm(x.stadium)===vn)));
+  return v?{lat:+v.lat,lng:+v.lng,cap:+v.cap||0,name:v.stadium,city:v.city||'',iso:isoOfAny(v.country)}:null}
+async function nameGeo(f){const toks=String(f.h).split(/[\s\-\/.]+/).filter(t=>t.length>=3&&!TEAMSTOP.has(norm(t))&&!/^\d+$/.test(t)).sort((a,b)=>b.length-a.length);
+  for(const t of toks.slice(0,2)){const p=await geocode(t,f.iso);if(p)return p}return null}
 async function placeOf(f){
-  const d=dbFor(f);if(d)return{lat:d.lat,lng:d.lng,cap:d.cap,name:d.n,city:d.c,iso:isoOfDe(d.co)};
-  let p=f.vc?await geocode(f.vc,f.iso):null;
-  if(!p){const toks=String(f.h).split(/[\s\-\/.]+/).filter(t=>t.length>=3&&!TEAMSTOP.has(norm(t))&&!/^\d+$/.test(t)).sort((a,b)=>b.length-a.length);
-    for(const t of toks.slice(0,2)){p=await geocode(t,f.iso);if(p)break}}
-  return p?{lat:p.lat,lng:p.lng,cap:0,name:f.vn,city:f.vc,iso:f.iso}:null;
+  const d=dbFor(f);if(d)return{lat:d.lat,lng:d.lng,cap:d.cap,name:d.n,city:d.c,iso:isoOfDe(d.co),src:'app'};
+  const m=myGround(f);if(m)return{...m,src:'mine'};
+  const p=f.vc?await geocode(f.vc,f.iso):null;
+  return p?{lat:p.lat,lng:p.lng,cap:0,name:f.vn,city:f.vc,iso:f.iso,src:'city'}:null;
+}
+/* genauer machen: Vereinsliste (Wikidata), sonst Ortssuche über den Vereinsnamen */
+async function refinePlace(f,p){
+  const w=await clubInfo(f.h);
+  if(w)return{lat:w.lat,lng:w.lng,cap:w.cap||(p&&p.cap)||0,name:w.name||(p&&p.name)||f.vn,city:w.city||(p&&p.city)||f.vc,iso:f.iso,src:'wd'};
+  return p||null;
 }
 async function geocode(city,iso){
   if(!city)return null;
@@ -367,7 +421,7 @@ function prefill(o){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(!b)return;const s=NGL[+b.dataset.add];if(!s||!s.g)return;
   prefill({stadium:s.name,team:s.g.h,city:s.city,country:s.co,date:$('n_date').value,match:s.g.h+' – '+s.g.a,score:s.g.score||'',comp:s.g.lg,cap:s.cap,spec:s.g.att||'',lat:s.lat,lng:s.lng})});
-const ngSrcNote=()=>{$('ngSrc').textContent='Spiele: ESPN (1. und 2. Ligen vieler Länder, Pokale, Europapokal) und OpenLigaDB (3. Liga, Regionalliga Bayern, Nord und Nordost, einige Oberligen). Die Stadiongröße kennt die App nur für Stadien aus ihrer Liste, sonst steht „Größe unbekannt“.'};
+const ngSrcNote=()=>{$('ngSrc').innerHTML='Spiele: ESPN (1. und 2. Ligen vieler Länder, Pokale, Europapokal) und OpenLigaDB (3. Liga, Regionalliga Bayern, Nord und Nordost, einige Oberligen). Stadion und Größe kommen aus der App-Liste, deinen eigenen Grounds oder Wikidata; fehlt alles, steht „Größe unbekannt“. Amateurligen (Mittelrheinliga, Landesliga, Kreisliga …) sind nicht dabei – die findest du auf <a href="https://www.fussball.de" target="_blank" rel="noopener">fussball.de</a> und trägst sie danach selbst ein.'};
 async function pool(items,n,fn){let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}};await Promise.all(Array.from({length:Math.min(n,items.length)},run))}
 function isosNear(loc,r){
   const isos=new Set();if(loc.iso&&CTRY[loc.iso.toUpperCase()])isos.add(loc.iso.toUpperCase());
@@ -389,7 +443,11 @@ $('ng').addEventListener('submit',async e=>{
   const G=await gamesOn(date,isos);
   if(!G.ok){st.className='status err';st.textContent='Die Spielpläne sind gerade nicht erreichbar (offline?). Bitte später nochmal versuchen.';ngRender([],false,date);return}
   const pos=new Map();let done=0;
-  await pool(G.fx,6,async f=>{pos.set(f.id,await placeOf(f));done++;if(done%8===0)st.textContent=`Ordne Stadien zu … ${done}/${G.fx.length}`});
+  await pool(G.fx,6,async f=>{let p=await placeOf(f);if(!p){const g=await nameGeo(f);if(g)p={lat:g.lat,lng:g.lng,cap:0,name:f.vn,city:f.vc,iso:f.iso,src:'name'}}
+    pos.set(f.id,p);done++;if(done%8===0)st.textContent=`Ordne Stadien zu … ${done}/${G.fx.length}`});
+  const need=G.fx.filter(f=>{const p=pos.get(f.id);if(!p)return true;if(p.src==='app'||p.src==='mine')return false;return dist(loc,p)<=r+60&&(!p.cap||p.src==='name')});
+  done=0;
+  await pool(need,4,async f=>{pos.set(f.id,await refinePlace(f,pos.get(f.id)));done++;st.textContent=`Schlage Vereine nach … ${done}/${need.length}`});
   const rows=[];let out=0,small=0,nopos=0,nearOut=null;
   G.fx.forEach(f=>{const p=pos.get(f.id);if(!p){nopos++;return}const km=dist(loc,p);if(km>r){out++;if(nearOut===null||km<nearOut.km)nearOut={km,f};return}
     if(p.cap?p.cap<min:!(OPT.unk||min<=0)){small++;return}
@@ -437,6 +495,7 @@ $('fxBtn').addEventListener('click',async()=>{
     if(!$('f_country').value&&f.iso&&CTRY[f.iso])$('f_country').value=CTRY[f.iso][1];
     if(f.att)$('f_spec').value=f.att;
     const d=dbFor(f);if(d){if(!$('f_cap').value)$('f_cap').value=d.cap;if(!coords)coords={lat:d.lat,lng:d.lng}}
+    else clubInfo(f.h).then(w=>{if(!w)return;if(!$('f_cap').value&&w.cap)$('f_cap').value=w.cap;if(!$('f_stadium').value&&w.name)$('f_stadium').value=w.name;if(!$('f_city').value&&w.city)$('f_city').value=w.city;if(!coords)coords={lat:w.lat,lng:w.lng}});
     pick.innerHTML='';
     msg.textContent=(f.fin?'Übernommen.':'Spiel übernommen, ein Endergebnis gibt es noch nicht.')+(f.att?' Zuschauerzahl kam mit.':' Eine Zuschauerzahl ist in den Daten nicht hinterlegt – bitte selbst eintragen.')};
 });
@@ -445,8 +504,8 @@ $('fxBtn').addEventListener('click',async()=>{
 function fillExp(){$('exp').value=JSON.stringify(S,null,1)}
 function fillOpt(){
   $('o_min').value=OPT.min;$('o_rad').value=String(OPT.rad);$('o_unk').checked=!!OPT.unk;
-  const n=Object.keys(CACHE).length;let kb=0;try{kb=Math.round((localStorage.getItem(CK)||'').length/1024)}catch(_){}
-  $('o_cache').textContent=n?`${n} gespeicherte Abfragen (ca. ${nf.format(kb)} KB): Spielpläne und Orte. Macht wiederholte Suchen schneller.`:'Leer.';
+  const n=Object.keys(CACHE).length;const clubs=Object.keys(CACHE).filter(k=>k.startsWith('club:')&&CACHE[k].d).length;let kb=0;try{kb=Math.round((localStorage.getItem(CK)||'').length/1024)}catch(_){}
+  $('o_cache').textContent=n?`${n} gespeicherte Abfragen (ca. ${nf.format(kb)} KB): Spielpläne, Orte und ${clubs} Vereine aus Wikidata. Macht wiederholte Suchen schneller.`:'Leer.';
 }
 $('o_min').addEventListener('change',()=>{OPT.min=Math.max(0,+$('o_min').value||0);saveOpt();$('n_min').value=OPT.min});
 $('o_rad').addEventListener('change',()=>{OPT.rad=+$('o_rad').value;saveOpt();$('n_rad').value=String(OPT.rad)});
