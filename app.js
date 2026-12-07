@@ -401,16 +401,28 @@ async function geocode(city,iso){
 const GEN=new Set(['united','city','real','borussia','sporting','athletic','olympique','racing','club','nationalteam','fc','sv','sc','cf','ac','as','vfl','vfb','tsg','rb','osc','spvgg','ssv','fsv']);
 const tLocal=iso=>{try{return new Date(iso).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}catch(_){return ''}};
 let NGL=[];
+/* schon besucht? gleicher Ground (Name+Stadt), gleicher Heimverein oder weniger als 300 m entfernt */
+function visitedFor(s){
+  const k=norm(s.name)+'|'+norm(s.city),h=s.g?norm(s.g.h):norm(s.team);
+  return S.visits.filter(v=>groundKey(v)===k||(h&&v.team&&norm(v.team)===h)||(s.lat!=null&&(c=>c&&dist({lat:c[0],lng:c[1]},s)<0.3)(coordOf(v))));
+}
+function ngCard(s,i,withGames,ds){
+  const g=s.g;const vs=visitedFor(s);
+  const fx=g?`<div class="fx"><b>${esc(g.h)} – ${esc(g.a)}</b>${g.score?' · '+esc(g.score):''}${g.time?' · '+esc(g.time)+' Uhr':''}${g.lg?' · '+esc(g.lg):''}</div>`
+    :`<div class="fx">${withGames?'Kein Spiel an diesem Tag gefunden.':'Spielplan:'} <a href="https://www.google.com/search?q=${encodeURIComponent((s.team||s.name)+' Spiel '+ds)}" target="_blank" rel="noopener">${esc(s.team||s.name)} am ${esc(ds)} prüfen</a></div>`;
+  const cap=s.cap?nf.format(s.cap)+' Plätze':'Größe unbekannt';
+  const last=vs.map(v=>String(v.date||'')).sort().pop();
+  const been=vs.length?` · <span class="seen">✓ ${vs.length}× besucht${last?', zuletzt '+esc(parseD(last).toLocaleDateString('de-DE')):''}</span>`:'';
+  return `<article class="game${g?' has':''}"><h3>${esc(s.name)}</h3><div class="km">${nf.format(Math.round(s.km))} km</div>${fx}<div class="meta">${s.team&&!g?esc(s.team)+' · ':''}${esc(s.city)}${s.co?', '+esc(s.co):''} · ${cap}${been}</div>${g?`<button class="add" type="button" data-add="${i}">Als besucht eintragen</button>`:''}</article>`;
+}
 function ngRender(rows,withGames,date){
   NGL=rows;
-  const seen=new Set(S.visits.map(groundKey));
   const ds=parseD(date).toLocaleDateString('de-DE',{day:'numeric',month:'long',year:'numeric'});
-  $('ngList').innerHTML=rows.length?rows.map((s,i)=>{const g=s.g;const been=seen.has(norm(s.name)+'|'+norm(s.city));
-    const fx=g?`<div class="fx"><b>${esc(g.h)} – ${esc(g.a)}</b>${g.score?' · '+esc(g.score):''}${g.time?' · '+esc(g.time)+' Uhr':''}${g.lg?' · '+esc(g.lg):''}</div>`
-      :`<div class="fx">${withGames?'Kein Spiel an diesem Tag gefunden.':'Spielplan:'} <a href="https://www.google.com/search?q=${encodeURIComponent((s.team||s.name)+' Spiel '+ds)}" target="_blank" rel="noopener">${esc(s.team||s.name)} am ${esc(ds)} prüfen</a></div>`;
-    const cap=s.cap?nf.format(s.cap)+' Plätze':'Größe unbekannt';
-    return `<article class="game${g?' has':''}"><h3>${esc(s.name)}</h3><div class="km">${nf.format(Math.round(s.km))} km</div>${fx}<div class="meta">${s.team&&!g?esc(s.team)+' · ':''}${esc(s.city)}${s.co?', '+esc(s.co):''} · ${cap} ${been?'· <span class="seen">✓ schon gehoppt</span>':''}</div>${g?`<button class="add" type="button" data-add="${i}">Als besucht eintragen</button>`:''}</article>`}).join('')
-    :`<div class="empty">Kein passendes Spiel oder Stadion im Umkreis. Umkreis vergrößern oder Mindestgröße senken.</div>`;
+  if(!rows.length){$('ngList').innerHTML=`<div class="empty">Kein passendes Spiel oder Stadion im Umkreis. Umkreis vergrößern oder Mindestgröße senken.</div>`;return}
+  const fresh=[],old=[];
+  rows.forEach((s,i)=>(visitedFor(s).length?old:fresh).push(ngCard(s,i,withGames,ds)));
+  const sec=(t,list,empty)=>`<h3 style="font-size:24px;margin:22px 0 4px">${t} <span style="font-family:Barlow,sans-serif;font-size:15px;font-weight:600;color:var(--mut)">${list.length}</span></h3>`+(list.length?list.join(''):`<p class="note">${empty}</p>`);
+  $('ngList').innerHTML=sec('Neue Stadien',fresh,'Alle Spiele im Umkreis sind in Stadien, in denen du schon warst.')+sec('Bereits besucht',old,'Noch keins deiner besuchten Stadien dabei.');
 }
 function prefill(o){
   openFormFresh();
