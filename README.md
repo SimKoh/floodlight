@@ -17,7 +17,7 @@ Die Daten liegen nur im Browser des jeweiligen Geräts (localStorage).
 
 ## Datenquellen
 
-- Karte: © OpenStreetMap-Mitwirkende, © CARTO
+- Karte: © OpenStreetMap-Mitwirkende
 - Spielpläne: [TheSportsDB](https://www.thesportsdb.com) (kostenloser Zugang, kann unvollständig sein)
 - Ortssuche: [Open-Meteo Geocoding](https://open-meteo.com)
 - Stadiondaten: rund 110 große Stadien, Kapazitäten gerundet
