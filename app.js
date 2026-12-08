@@ -138,7 +138,10 @@ let S;
 try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
 if(!S||!Array.isArray(S.visits))S={visits:[]};
 if(S.visits.some(v=>v.sample)){S.visits=S.visits.filter(v=>!v.sample);try{localStorage.setItem(KEY,JSON.stringify(S))}catch(_){}}
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+/* speichern; ist der Speicher voll, wird zuerst der Zwischenspeicher (Ligen, Stadien) geopfert, nie deine Daten */
+function store(k,v){try{localStorage.setItem(k,v);return true}catch(_){try{localStorage.removeItem(KEY+'.cache');CACHE_DROPPED=true}catch(__){}try{localStorage.setItem(k,v);return true}catch(__){return false}}}
+var CACHE_DROPPED=false;
+const save=()=>store(KEY,JSON.stringify(S));
 let filt='all',editId=null;
 /* Optionen */
 const OK=KEY+'.opt';
@@ -147,7 +150,9 @@ try{OPT={...OPT,...JSON.parse(localStorage.getItem(OK)||'{}')}}catch(_){}
 const RADS=[5,10,25,50,100,200,300,500];
 const snapRad=r=>RADS.reduce((b,x)=>Math.abs(x-r)<Math.abs(b-r)?x:b,RADS[0]);
 if(!OPT.v2){OPT.min=10000;OPT.rad=snapRad(+OPT.rad||100);OPT.v2=1;try{localStorage.setItem(OK,JSON.stringify(OPT))}catch(_){}}
-const saveOpt=()=>{try{localStorage.setItem(OK,JSON.stringify(OPT))}catch(_){}};
+const saveOpt=()=>store(OK,JSON.stringify(OPT));
+/* Homeground liegt zusätzlich bei deinen Einträgen, damit er nicht verloren geht */
+if(!OPT.home&&S.home)OPT.home=S.home;
 try{localStorage.removeItem(KEY+'.afkey')}catch(_){}
 /* Länder: ISO, Name bei API-Football, Name in der App */
 const CTRY={DE:['Germany','Deutschland'],GB:['England','England'],WAL:['Wales','Wales'],SCO:['Scotland','Schottland'],ES:['Spain','Spanien'],IT:['Italy','Italien'],FR:['France','Frankreich'],NL:['Netherlands','Niederlande'],BE:['Belgium','Belgien'],LU:['Luxembourg','Luxemburg'],PT:['Portugal','Portugal'],AT:['Austria','Österreich'],CH:['Switzerland','Schweiz'],TR:['Turkey','Türkei'],DK:['Denmark','Dänemark'],PL:['Poland','Polen'],CZ:['Czech-Republic','Tschechien'],AR:['Argentina','Argentinien'],BR:['Brazil','Brasilien'],UY:['Uruguay','Uruguay'],CL:['Chile','Chile'],PY:['Paraguay','Paraguay']};
@@ -276,7 +281,7 @@ async function saveHome(input,msgEl){
   msgEl.className='status';msgEl.textContent='Suche …';
   let r=null;try{r=await resolveHome(input)}catch(_){}
   if(!r){msgEl.className='status err';msgEl.textContent='Nicht gefunden. Versuch den Stadionnamen aus der Liste, den Vereinsnamen oder eine Stadt.';return false}
-  OPT.home=r;saveOpt();msgEl.textContent='Gespeichert: '+r.name+'.';if($('v-start').classList.contains('on'))render();if($('v-karte').classList.contains('on')){renderStats();buildMap()}return true;
+  OPT.home=r;saveOpt();S.home=r;save();msgEl.textContent='Gespeichert: '+r.name+'.';if($('v-start').classList.contains('on'))render();if($('v-karte').classList.contains('on')){renderStats();buildMap()}return true;
 }
 $('h_ok').addEventListener('click',async()=>{if(await saveHome($('h_in').value,$('h_msg')))$('homeDlg').close()});
 $('h_skip').addEventListener('click',()=>{OPT.homeSkip=1;saveOpt();$('homeDlg').close()});
@@ -417,7 +422,7 @@ const CLUBTTL=24*90;
 let CACHE={};try{CACHE=JSON.parse(localStorage.getItem(CK)||'{}')}catch(_){CACHE={}}
 /* aufräumen: abgelaufene Einträge entfernen (Orte nach einem Jahr, alles andere nach 91 Tagen) */
 {let n=0;Object.keys(CACHE).forEach(k=>{const max=(k.startsWith('geo:')?366:91)*864e5;if(!CACHE[k]||Date.now()-CACHE[k].t>max){delete CACHE[k];n++}});if(n)try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){}}
-function cacheSet(path,d){CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){const keep={};keep[path]=CACHE[path];CACHE=keep;try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}}
+function cacheSet(path,d){if(CACHE_DROPPED){CACHE={};CACHE_DROPPED=false}CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){const keep={};keep[path]=CACHE[path];CACHE=keep;try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}}
 const cacheGet=(path,ttlH)=>{const c=CACHE[path];return c&&Date.now()-c.t<ttlH*3600e3?c:null};
 const ESPN_L={DE:['ger.1','ger.2','ger.dfb_pokal'],GB:['eng.1','eng.2','eng.3','eng.4','eng.5','eng.fa','eng.league_cup'],SCO:['sco.1','sco.2'],ES:['esp.1','esp.2','esp.copa_del_rey'],IT:['ita.1','ita.2','ita.coppa_italia'],FR:['fra.1','fra.2','fra.coupe_de_france'],NL:['ned.1','ned.2','ned.cup'],BE:['bel.1'],PT:['por.1','por.taca.portugal'],AT:['aut.1'],DK:['den.1'],TR:['tur.1'],AR:['arg.1','arg.2','arg.copa'],UY:['uru.1','uru.2'],BR:['bra.1','bra.2']};
 const EU=new Set(['DE','GB','SCO','WAL','ES','IT','FR','NL','BE','LU','PT','AT','CH','TR','DK','PL','CZ']);
@@ -902,7 +907,7 @@ $('bkFile').addEventListener('change',async e=>{
   const file=e.target.files[0];e.target.value='';if(!file)return;
   try{const o=JSON.parse(await file.text());if(!o||!Array.isArray(o.visits))throw 0;
     if(!confirm(`Backup vom ${o.saved?new Date(o.saved).toLocaleDateString('de-DE'):'unbekannten Datum'} mit ${o.visits.length} Einträgen laden? Deine jetzigen ${S.visits.length} Einträge werden ersetzt.`))return;
-    o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits};save();if(o.home&&!OPT.home){OPT.home=o.home;saveOpt()}
+    o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits,home:S.home||o.home||null,homeAsked:1};save();if(o.home&&!OPT.home){OPT.home=o.home;saveOpt()}
     $('bkMsg').textContent=o.visits.length+' Einträge wiederhergestellt.';fillExp();fillOpt();
   }catch(_){$('bkMsg').textContent='Das ist keine gültige Floodlight-Sicherung.'}
 });
@@ -952,7 +957,7 @@ $('csvExp').addEventListener('click',()=>{
     return[pad(d.getDate())+'.'+pad(d.getMonth()+1)+'.'+d.getFullYear(),v.stadium,v.city,v.country,v.team||h||'',a||'',v.score,v.comp,v.spec,v.cap,v.sport,v.with,v.rating,v.notes]});
   saveFile('floodlight-export-'+stamp()+'.csv','﻿'+[CSVHEAD,...rows].map(r=>r.map(csvCell).join(';')).join('\r\n'),'text/csv');
 });
-$('impBtn').addEventListener('click',()=>{try{const o=JSON.parse($('imp').value);if(!o||!Array.isArray(o.visits))throw 0;o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits};save();$('impMsg').textContent=o.visits.length+' Einträge importiert.';$('imp').value='';fillExp();render()}catch(_){$('impMsg').textContent='Das ist kein gültiges Backup.'}});
+$('impBtn').addEventListener('click',()=>{try{const o=JSON.parse($('imp').value);if(!o||!Array.isArray(o.visits))throw 0;o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits,home:S.home||null,homeAsked:1};save();$('impMsg').textContent=o.visits.length+' Einträge importiert.';$('imp').value='';fillExp();render()}catch(_){$('impMsg').textContent='Das ist kein gültiges Backup.'}});
 
 /* routing */
 const VIEWS=['start','karte','neu','next','ligen','optionen'];
@@ -978,6 +983,6 @@ try{const p=JSON.parse(localStorage.getItem(KEY+'.ng')||'null');if(p&&p.place)$(
 route();
 setTimeout(()=>{bgPreload().catch(()=>{})},4000);
 /* erster Start: nach dem Homeground fragen */
-if(!OPT.home&&!OPT.homeSkip&&$('homeDlg').showModal)setTimeout(()=>{fillStadiumList();try{$('homeDlg').showModal()}catch(_){}},700);
+if(!OPT.home&&!OPT.homeSkip&&!S.homeAsked&&$('homeDlg').showModal)setTimeout(()=>{fillStadiumList();S.homeAsked=1;save();try{$('homeDlg').showModal()}catch(_){}},700);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
