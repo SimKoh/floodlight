@@ -389,6 +389,29 @@ async function clubById(qid){
   let d=null;try{const E=await wdGet([qid]);if(E[qid])d=await venueOf(E[qid])}catch(_){return null}
   cacheSet(key,d);return d;
 }
+/* Stadien gesammelt über die verlinkten Wikipedia-Artikel: Artikel → Wikidata-Verein → Heimstadion (P115) */
+async function clubsByWiki(titles){
+  titles=[...new Set(titles.filter(t=>t&&!cacheGet('club:wt:'+t,24*60)))];if(!titles.length)return;
+  const chunk=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,i*n+n));
+  const q={};
+  for(const part of chunk(titles,50)){
+    const j=await getJSON('https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&origin=*&redirects=1&prop=pageprops&ppprop=wikibase_item&titles='+encodeURIComponent(part.join('|')));
+    const qq=j.query||{};const map={};part.forEach(t=>map[t]=t);
+    (qq.normalized||[]).forEach(x=>Object.keys(map).forEach(k=>{if(map[k]===x.from)map[k]=x.to}));
+    (qq.redirects||[]).forEach(x=>Object.keys(map).forEach(k=>{if(map[k]===x.from)map[k]=x.to}));
+    const byTitle={};(qq.pages||[]).forEach(p=>{if(p.pageprops&&p.pageprops.wikibase_item)byTitle[p.title]=p.pageprops.wikibase_item});
+    part.forEach(t=>{q[t]=byTitle[map[t]]||null});
+  }
+  const get=async ids=>{const out={};for(const p of chunk([...new Set(ids.filter(Boolean))],50))Object.assign(out,await wdGet(p));return out};
+  const C=await get(Object.values(q));
+  const vid={};Object.entries(q).forEach(([t,id])=>{vid[t]=id&&C[id]?wdId(C[id],'P115'):null});
+  const V=await get(Object.values(vid));
+  const cid={};Object.entries(vid).forEach(([t,v])=>{cid[t]=(v&&V[v]&&wdId(V[v],'P131'))||(q[t]&&C[q[t]]&&wdId(C[q[t]],'P159'))||null});
+  const T=await get(Object.values(cid));
+  titles.forEach(t=>{const club=q[t]&&C[q[t]],ven=vid[t]&&V[vid[t]],city=cid[t]&&T[cid[t]];
+    const p=wdCoord(ven)||wdCoord(club)||wdCoord(city);
+    cacheSet('club:wt:'+t,ven&&p?{lat:p.lat,lng:p.lng,cap:wdQty(ven,'P1083'),name:wdLabel(ven),city:wdLabel(city),src:'wd'}:null)});
+}
 /* eigene Grounds als bekannte Stadien */
 function myGround(f){const h=norm(f.h),vn=norm(f.vn);
   const v=S.visits.find(x=>x.lat!=null&&x.lat!==''&&((h&&norm(x.team)===h)||(vn&&norm(x.stadium)===vn)));
@@ -548,7 +571,7 @@ const curSeason=()=>{const d=new Date();return d.getMonth()>=6?d.getFullYear():d
 const wpTitle=k=>{const y=curSeason();return y+'–'+String((y+1)%100).padStart(2,'0')+' '+(k==='R'?'Regionalliga':'Oberliga')};
 const WPP={};
 function wpGroups(k){
-  const key='wp:'+wpTitle(k);const c=cacheGet(key,24*7);if(c)return Promise.resolve(c.d);
+  const key='wp2:'+wpTitle(k);const c=cacheGet(key,24*7);if(c)return Promise.resolve(c.d);
   return WPP[k]||(WPP[k]=(async()=>{
     const j=await getJSON('https://en.wikipedia.org/w/api.php?action=parse&format=json&formatversion=2&redirects=1&prop=text&origin=*&page='+encodeURIComponent(wpTitle(k)));
     if(!j.parse||!j.parse.text)throw new Error('missing');
@@ -566,15 +589,16 @@ function wpGroups(k){
       if(!isTab&&si<0)return;
       const clean=x=>String(x||'').replace(/\[[^\]]*\]/g,'').replace(/\s*\((?:[A-Z]{1,2}(?:,\s*)?)+\)\s*$/,'').replace(/\s+/g,' ').trim();
       const teams=rows.slice(1).map(r=>{const cells=[...r.children];if(cells.length<=Math.max(ti,isTab?0:si))return null;
-        const th=isTab&&r.querySelector('th[scope=row]');const n=clean((th||cells[ti]).textContent);if(!n||/^\d+$/.test(n))return null;
-        return isTab?{name:n}:{name:n,st:clean(cells[si].textContent),cap:ci>=0?+String(cells[ci].textContent).replace(/[^\d]/g,'')||0:0}}).filter(Boolean);
+        const th=isTab&&r.querySelector('th[scope=row]');const cell=th||cells[ti];const n=clean(cell.textContent);if(!n||/^\d+$/.test(n))return null;
+        const a=cell.querySelector('a[href^="/wiki/"]');const wt=a?decodeURIComponent(a.getAttribute('href').slice(6).split('#')[0]).replace(/_/g,' '):'';
+        return isTab?{name:n,wt}:{name:n,wt,st:clean(cells[si].textContent),cap:ci>=0?+String(cells[ci].textContent).replace(/[^\d]/g,'')||0:0}}).filter(Boolean);
       const cap=el.querySelector('caption');if(teams.length>=6)out.push({key:norm(h2+' '+h3+' '+(cap?cap.textContent:'')),kind:isTab?'tab':'st',teams});
     });
     cacheSet(key,out);return out;
   })().finally(()=>{delete WPP[k]}));
 }
 async function ligTeams(L){
-  const [id,,,,src,pg,rx]=L;const key='tm3:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
+  const [id,,,,src,pg,rx]=L;const key='tm4:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
   let d;
   if(src==='wp'){
     const G=await wpGroups(pg);
@@ -582,7 +606,7 @@ async function ligTeams(L){
     const fit=g=>rx.test(g.key)&&!(id==='rlw'&&/sud|south/.test(g.key))&&!(id==='rln'&&/nordost|northeast|north east/.test(g.key));
     const tab=G.find(g=>g.kind==='tab'&&fit(g));if(!tab)throw new Error('nogroup');
     const st=G.filter(g=>g.kind==='st'&&fit(g)).flatMap(g=>g.teams);
-    d=tab.teams.map(t=>{const s=st.find(x=>sameClub(x.name,t.name));return{name:t.name,logo:'',st:s?s.st:'',cap:s?s.cap:0}});
+    d=tab.teams.map(t=>{const s=st.find(x=>sameClub(x.name,t.name));return{name:t.name,wt:t.wt||'',logo:'',st:s?s.st:'',cap:s?s.cap:0}});
   }
   else if(src==='ol'){const j=await getJSON('https://api.openligadb.de/getavailableteams/'+id+'/'+curSeason());d=(Array.isArray(j)?j:[]).map(t=>({name:t.teamName,logo:t.teamIconUrl||'',qid:t.wikidataId||''}))}
   else d=await espnTeams(id);
@@ -590,17 +614,22 @@ async function ligTeams(L){
 }
 /* ESPN: Vereine und ihr Heimstadion aus den Spielen der letzten 4 Monate und der nächsten 30 Tage der laufenden Saison */
 async function espnTeams(id){
-  const now=new Date(),y=now.getFullYear();const cal=/^(arg|bra|uru)\./.test(id);
-  let ss=cal?new Date(y,0,15):new Date(curSeason(),6,15);if(ss>now)ss=new Date(y-1,0,15);
-  let a=new Date(now-120*864e5);if(a<ss)a=ss;const b=new Date(+now+30*864e5);
-  const f=d=>d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
-  const j=await getJSON('https://site.api.espn.com/apis/site/v2/sports/soccer/'+id+'/scoreboard?limit=1000&dates='+f(a)+'-'+f(b));
-  const T=new Map();
-  (j.events||[]).forEach(e=>{const c=(e.competitions||[])[0]||{};const vn=(c.venue||{}).fullName||'';
-    (c.competitors||[]).forEach(x=>{const t=x.team||{};const n=t.displayName||t.name;if(!n)return;
-      let r=T.get(n);if(!r){r={name:n,logo:t.logo||((t.logos||[])[0]||{}).href||'',v:{}};T.set(n,r)}
-      if(x.homeAway==='home'&&vn)r.v[vn]=(r.v[vn]||0)+1})});
-  return[...T.values()].map(r=>{const v=Object.entries(r.v).sort((p,q)=>q[1]-p[1])[0];return{name:r.name,logo:r.logo,st:v?v[0]:''}});
+  const B='https://site.api.espn.com/apis/';let err;
+  /* 1) Tabelle */
+  try{const j=await getJSON(B+'v2/sports/soccer/'+id+'/standings');
+    const E=[];const walk=o=>{if(!o)return;if(o.standings&&o.standings.entries)E.push(...o.standings.entries);(o.children||[]).forEach(walk)};walk(j);
+    const d=E.map(e=>{const t=e.team||{};return{name:t.displayName||t.name||'',logo:((t.logos||[])[0]||{}).href||t.logo||'',st:''}}).filter(t=>t.name);
+    if(d.length>=8)return d}catch(e){err=e}
+  /* 2) Spieltage aus dem Kalender der aktuellen Spielwoche, je Tag einzeln wie bei Next Game */
+  try{const j=await getJSON(B+'site/v2/sports/soccer/'+id+'/scoreboard');
+    const cal=(((j.leagues||[])[0]||{}).calendar||[]).map(x=>typeof x==='string'?x:(x&&x.startDate)||'').map(x=>x.slice(0,10)).filter(Boolean);
+    const t0=today();const days=[...new Set(cal)].filter(x=>x<=t0).slice(-10);
+    const T=new Map();const add=f=>{[[f.h,1],[f.a,0]].forEach(([n,home])=>{if(!n)return;let r=T.get(n);if(!r){r={name:n,logo:'',v:{}};T.set(n,r)}if(home&&f.vn)r.v[f.vn]=(r.v[f.vn]||0)+1})};
+    for(const d of days){(await espnDay(id,d)).forEach(add)}
+    (j.events||[]).forEach(e=>{const c=(e.competitions||[])[0]||{};(c.competitors||[]).forEach(x=>{const t=x.team||{};const n=t.displayName;if(n&&!T.has(n))T.set(n,{name:n,logo:t.logo||'',v:{}})})});
+    const d=[...T.values()].map(r=>{const v=Object.entries(r.v).sort((p,q)=>q[1]-p[1])[0];return{name:r.name,logo:r.logo,st:v?v[0]:''}});
+    if(d.length>=8)return d}catch(e){err=e}
+  throw err||new Error('leer');
 }
 /* gleicher Verein? Zweite Mannschaften (II, U23) zählen getrennt */
 const isReserve=n=>{const t=norm(n).split(' ');return t.some(x=>x==='ii'||x==='iii'||x==='u23'||x==='u21'||x==='b')||t[t.length-1]==='2'};
@@ -616,8 +645,9 @@ function teamPlace(t){
   const d=DB.find(s=>s.t.split('/').some(x=>sameClub(x.trim(),t.name)));
   if(d)return{st:d.n,lat:d.lat,lng:d.lng};
   const k=t.st&&DB.find(s=>norm(s.n)===norm(t.st));if(k)return{st:k.n,lat:k.lat,lng:k.lng};
-  const c=(t.qid&&cacheGet('club:'+t.qid,24*60))||cacheGet('club:'+norm(t.name),24*60);
-  if(c&&c.d)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng};
+  const ok=c=>c&&c.d?c:null;
+  const c=ok(t.wt&&cacheGet('club:wt:'+t.wt,24*60))||ok(t.qid&&cacheGet('club:'+t.qid,24*60))||ok(cacheGet('club:'+norm(t.name),24*60));
+  if(c)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng};
   return{st:t.st||'',lat:null,lng:null};
 }
 function teamVisits(t,p){
@@ -653,9 +683,9 @@ function ligDraw(){
 async function ligLoad(){
   if(ligBusy)return;ligBusy=true;const st=$('lgStatus');st.className='status';
   const out=[];let done=0,fail=0;st.textContent='Lade Ligen … 0/'+LIGEN.length;
-  await pool(LIGEN,6,async L=>{try{out.push(ligStats(L,await ligTeams(L)))}catch(e){if(e&&e.message==='nogroup')out.push(ligStats(L,[]));else fail++}done++;st.textContent=`Lade Ligen … ${done}/${LIGEN.length}`});
+  let why='';await pool(LIGEN,4,async L=>{try{out.push(ligStats(L,await ligTeams(L)))}catch(e){if(e&&e.message==='nogroup')out.push(ligStats(L,[]));else{fail++;why=why||String(e&&e.message||e)}}done++;st.textContent=`Lade Ligen … ${done}/${LIGEN.length}`});
   LIG=out;ligBusy=false;
-  st.textContent=fail?`${fail} ${fail===1?'Liga konnte':'Ligen konnten'} gerade nicht geladen werden (offline?).`:'';
+  st.textContent=fail?`${fail} ${fail===1?'Liga konnte':'Ligen konnten'} gerade nicht geladen werden (Fehler: ${why}).`:'';
   if(fail&&!out.length)st.className='status err';
   ligDraw();
 }
@@ -666,8 +696,10 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-lig]
   const r=LIG.find(x=>x.L[0]===id);if(!r)return;
   const miss=r.teams.filter(t=>!teamPlace(t).st);if(!miss.length)return;
   const msg=()=>document.querySelector(`[data-ligmsg="${id}"]`);
-  let n=0;if(msg())msg().textContent=`Suche Stadien … 0/${miss.length}`;
-  await pool(miss,4,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg())msg().textContent=`Suche Stadien … ${n}/${miss.length}`});
+  if(msg())msg().textContent=`Suche ${miss.length} Stadien …`;
+  try{await clubsByWiki(miss.map(t=>t.wt))}catch(_){}
+  const rest=miss.filter(t=>!teamPlace(t).st);let n=0;
+  await pool(rest,4,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg())msg().textContent=`Suche Stadien … ${n}/${rest.length}`});
   const i=LIG.indexOf(r);LIG[i]=ligStats(r.L,r.teams);ligDraw();
 });
 
