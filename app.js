@@ -306,6 +306,8 @@ async function locate(q){
 /* Spieldaten: ESPN (öffentliche Scoreboards) und OpenLigaDB (Community-Datenbank, v. a. untere deutsche Ligen) */
 const CK=KEY+'.cache';
 let CACHE={};try{CACHE=JSON.parse(localStorage.getItem(CK)||'{}')}catch(_){CACHE={}}
+/* aufräumen: Einträge älter als 61 Tage sind ohnehin abgelaufen */
+{const old=Date.now()-61*864e5;let n=0;Object.keys(CACHE).forEach(k=>{if(!CACHE[k]||CACHE[k].t<old){delete CACHE[k];n++}});if(n)try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){}}
 function cacheSet(path,d){CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){const keep={};keep[path]=CACHE[path];CACHE=keep;try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}}
 const cacheGet=(path,ttlH)=>{const c=CACHE[path];return c&&Date.now()-c.t<ttlH*3600e3?c:null};
 const ESPN_L={DE:['ger.1','ger.2','ger.dfb_pokal'],GB:['eng.1','eng.2','eng.3','eng.4','eng.5','eng.fa','eng.league_cup'],SCO:['sco.1','sco.2'],ES:['esp.1','esp.2','esp.copa_del_rey'],IT:['ita.1','ita.2','ita.coppa_italia'],FR:['fra.1','fra.2','fra.coupe_de_france'],NL:['ned.1','ned.2','ned.cup'],BE:['bel.1'],PT:['por.1','por.taca.portugal'],AT:['aut.1'],DK:['den.1'],TR:['tur.1'],AR:['arg.1','arg.2','arg.copa'],UY:['uru.1','uru.2'],BR:['bra.1','bra.2']};
@@ -667,17 +669,21 @@ function ligCard(r){
   const rows=open?[...r.grounds].sort((a,b)=>(b.vis.length?1:0)-(a.vis.length?1:0)||a.teams[0].name.localeCompare(b.teams[0].name)).map(g=>{
     const last=g.vis.map(v=>String(v.date||'')).sort().pop();
     return `<li class="${g.vis.length?'ok':''}">${g.teams[0].logo?`<img src="${esc(g.teams[0].logo)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:'<span class="nologo"></span>'}<div><b>${esc(g.teams.map(t=>t.name).join(' / '))}</b><small>${g.st?esc(g.st):'Stadion unbekannt'}</small></div><span class="st">${g.vis.length?'✓ '+(last?esc(parseD(last).toLocaleDateString('de-DE')):''):'offen'}</span></li>`}).join(''):'';
-  return `<article class="lgc${full?' full':''}${open?' open':''}"><button type="button" class="lgb" data-lig="${esc(id)}" aria-expanded="${open}">
+  return `<article class="lgc${full?' full':''}${open?' open':''}" data-lid="${esc(id)}"><button type="button" class="lgb" data-lig="${esc(id)}" aria-expanded="${open}">
     <span class="lgn"><b>${esc(name)}</b><small>${esc(CTRY[iso]?CTRY[iso][1]:iso)} · ${tierTxt(tier)}</small></span><span class="lgp num">${r.pct}<i>%</i></span>
     <span class="bar"><i style="width:${r.pct}%"></i></span><span class="lgc2">${r.seen} von ${r.n} Stadien besucht${full?' · komplett':''}</span></button>
     ${open?`<ul class="tl">${rows}</ul><p class="note" data-ligmsg="${esc(id)}"></p>`:''}</article>`;
 }
+function ligSum(){
+  const R=LIG.filter(r=>r.n>=10);const full=R.filter(r=>r.seen===r.n).length,started=R.filter(r=>r.seen).length,gr=R.reduce((a,r)=>a+r.seen,0);
+  $('lgSum').innerHTML=`<div><span class="num">${started}</span>Ligen angefangen</div><div><span class="num">${full}</span>komplett</div><div><span class="num">${gr}</span>Stadien abgehakt</div>`;
+}
 function ligDraw(){
   const R=LIG.filter(r=>r.n>=10).sort((a,b)=>b.pct-a.pct||b.seen-a.seen||a.L[3]-b.L[3]||a.L[1].localeCompare(b.L[1]));
   const thin=LIG.filter(r=>r.n<10).map(r=>r.L[1]);
-  const full=R.filter(r=>r.seen===r.n).length,started=R.filter(r=>r.seen).length,gr=R.reduce((a,r)=>a+r.seen,0);
-  $('lgSum').innerHTML=`<div><span class="num">${started}</span>Ligen angefangen</div><div><span class="num">${full}</span>komplett</div><div><span class="num">${gr}</span>Stadien abgehakt</div>`;
+  ligSum();
   $('lgList').innerHTML=R.map(ligCard).join('')||'<div class="empty">Keine Ligadaten geladen.</div>';
+  ligObserve();
   $('lgNote').textContent='Teams der aktuellen Saison laut ESPN, OpenLigaDB (3. Liga) und Wikipedia (Regional- und Oberligen), einmal pro Woche neu geladen. Ein Stadion zählt als besucht, wenn du dort warst oder ein Spiel dieses Heimvereins eingetragen hast. Teilen sich zwei Vereine ein Stadion, zählt es einmal.'+(thin.length?' Nicht angezeigt, weil gerade keine vollständige Vereinsliste vorliegt: '+thin.join(', ')+'.':'');
 }
 async function ligLoad(){
@@ -689,18 +695,37 @@ async function ligLoad(){
   if(fail&&!out.length)st.className='status err';
   ligDraw();
 }
-document.addEventListener('click',async e=>{const b=e.target.closest('[data-lig]');if(!b)return;const id=b.dataset.lig;
-  if(ligOpen.has(id)){ligOpen.delete(id);ligDraw();return}
-  ligOpen.add(id);ligDraw();
-  /* fehlende Stadien über Wikidata nachschlagen, dann neu zählen */
+/* fehlende Stadien nachschlagen (Wikipedia-Links → Wikidata, sonst Namenssuche) und die Liga neu zählen */
+const ligDone=new Set();
+async function ligEnrich(id){
+  if(ligDone.has(id))return;ligDone.add(id);
   const r=LIG.find(x=>x.L[0]===id);if(!r)return;
   const miss=r.teams.filter(t=>!teamPlace(t).st);if(!miss.length)return;
   const msg=()=>document.querySelector(`[data-ligmsg="${id}"]`);
   if(msg())msg().textContent=`Suche ${miss.length} Stadien …`;
   try{await clubsByWiki(miss.map(t=>t.wt))}catch(_){}
   const rest=miss.filter(t=>!teamPlace(t).st);let n=0;
-  await pool(rest,4,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg())msg().textContent=`Suche Stadien … ${n}/${rest.length}`});
-  const i=LIG.indexOf(r);LIG[i]=ligStats(r.L,r.teams);ligDraw();
+  await pool(rest,3,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg())msg().textContent=`Suche Stadien … ${n}/${rest.length}`});
+  const i=LIG.indexOf(r);if(i<0)return;LIG[i]=ligStats(r.L,r.teams);
+  /* Karte an Ort und Stelle ersetzen, damit beim Scrollen nichts springt; neu sortiert wird beim nächsten Öffnen */
+  const el=document.querySelector(`.lgc[data-lid="${id}"]`);if(el&&LIG[i].n>=10)el.outerHTML=ligCard(LIG[i]);
+  ligSum();
+}
+/* Lazy Loading: sichtbare Ligen nacheinander im Hintergrund vervollständigen */
+let ligIO=null;const ligQ=[];let ligQRun=false;
+async function ligQueue(){if(ligQRun)return;ligQRun=true;while(ligQ.length){const id=ligQ.shift();try{await ligEnrich(id)}catch(_){}}ligQRun=false}
+function ligObserve(){
+  if(!('IntersectionObserver' in window))return;
+  if(ligIO)ligIO.disconnect();
+  ligIO=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;const id=e.target.dataset.lid;ligIO.unobserve(e.target);
+    if(!ligDone.has(id)&&!ligQ.includes(id)){ligQ.push(id);ligQueue()}}),{rootMargin:'200px 0px'});
+  document.querySelectorAll('.lgc[data-lid]').forEach(el=>{if(!ligDone.has(el.dataset.lid))ligIO.observe(el)});
+}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-lig]');if(!b)return;const id=b.dataset.lig;
+  if(ligOpen.has(id)){ligOpen.delete(id);ligDraw();return}
+  ligOpen.add(id);ligDraw();
+  const k=ligQ.indexOf(id);if(k>=0)ligQ.splice(k,1);
+  await ligEnrich(id);
 });
 
 /* Optionen & Backup */
