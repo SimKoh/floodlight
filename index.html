@@ -173,7 +173,9 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 .ng input,.ng select{display:block;width:100%;height:48px;min-height:48px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;margin:0}
 .ng input{-webkit-appearance:none;appearance:none}
 input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:left;margin:0}
-.ng .go{grid-column:1/-1}
+.ng .go,.ng .rad{grid-column:1/-1}
+.ng .lbl{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+#radChips .chip{min-height:40px;background:var(--bg)}#radChips .chip.on{background:var(--ink);color:var(--bg)}
 @media(max-width:700px){.ng{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.ng .pl,.ng .rad{grid-column:1/-1}}
 .status{font-size:14px;color:var(--mut);margin:8px 0}
 .status.err{color:var(--warn)}
@@ -195,8 +197,8 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
     <form class="ng" id="ng">
       <div class="pl"><label for="n_place">Ort</label><div style="display:flex;gap:8px"><input id="n_place" list="dlCities" required placeholder="z. B. Köln"><button class="btn" type="button" id="geoBtn" style="flex:none">Standort</button></div></div>
       <div><label for="n_date">Datum</label><input id="n_date" type="date" required></div>
-      <div><label for="n_min">Mind. Plätze</label><input id="n_min" type="number" inputmode="numeric" min="0" step="1" value="25000"></div>
-      <div class="rad"><label for="n_rad">Umkreis</label><select id="n_rad"><option value="50">50 km</option><option value="100" selected>100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
+      <div><label for="n_min">Mind. Plätze</label><input id="n_min" type="number" inputmode="numeric" min="0" step="1" value="10000"></div>
+      <div class="rad"><span class="lbl" id="radLbl">Umkreis</span><input type="hidden" id="n_rad" value="100"><div class="chips" id="radChips" role="group" aria-labelledby="radLbl"></div></div>
       <div class="go"><button class="btn pri" type="submit" style="width:100%">Spiele suchen</button></div>
     </form>
     <p class="status" id="ngStatus"></p>
@@ -215,22 +217,37 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
 .opt .chk{display:flex;gap:10px;align-items:center;font-weight:500;margin-top:14px}.opt .chk input{width:22px;height:22px}
 .opt .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 .opt a{color:inherit;font-weight:600}
+.lg{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}.lg th,.lg td{text-align:left;vertical-align:top;padding:7px 0;border-top:1px solid var(--line)}.lg th{width:38%;padding-right:10px;font-weight:600}
 </style>
 <section class="view" id="v-optionen">
   <div class="wrap pad">
     <h2>Optionen</h2>
     <div class="opt">
-      <h3>Spieldaten</h3>
-      <p class="note">Next Game und „Ergebnis abrufen“ nutzen zwei kostenlose Quellen ohne Anmeldung:</p>
-      <p class="note"><b>ESPN</b>: 1. und 2. Ligen vieler Länder (u. a. Deutschland, England bis 5. Liga, Spanien, Italien, Frankreich, Niederlande, Belgien 1. Liga, Österreich, Argentinien, Brasilien), nationale Pokale und Europapokal – mit Stadion und Ergebnis. Zuschauerzahlen liefern beide Quellen praktisch nie – dafür gibt es beim Eintragen „Zuschauer nachschlagen“.</p>
-      <p class="note"><b>OpenLigaDB</b>: 3. Liga, Regionalliga Bayern, Nord und Nordost, Oberliga Niederrhein und Hessen, NOFV-Oberligen – von Fans gepflegt, daher nicht immer vollständig.</p>
-      <p class="note">Nicht abgedeckt: Belgiens 2. Liga, Regionalliga West und Südwest, die meisten Oberligen, Schweiz und Polen.</p>
+      <h3>Info: Welche Ligen gehen?</h3>
+      <p class="note">Next Game und „Ergebnis abrufen“ finden nur Spiele aus diesen Wettbewerben. Andere Spiele kannst du jederzeit von Hand eintragen.</p>
+      <table class="lg">
+        <tr><th>Deutschland</th><td>Bundesliga, 2. Bundesliga, 3. Liga, DFB-Pokal<br>Regionalliga Bayern, Nord, Nordost<br>Oberliga Niederrhein, Hessenliga, NOFV-Oberliga Nord und Süd</td></tr>
+        <tr><th>England</th><td>Premier League, Championship, League One, League Two, National League, FA Cup, League Cup</td></tr>
+        <tr><th>Schottland</th><td>Premiership, Championship</td></tr>
+        <tr><th>Spanien</th><td>LaLiga, LaLiga 2, Copa del Rey</td></tr>
+        <tr><th>Italien</th><td>Serie A, Serie B, Coppa Italia</td></tr>
+        <tr><th>Frankreich</th><td>Ligue 1, Ligue 2, Coupe de France</td></tr>
+        <tr><th>Niederlande</th><td>Eredivisie, Eerste Divisie, KNVB-Pokal</td></tr>
+        <tr><th>Belgien</th><td>Pro League (1. Liga)</td></tr>
+        <tr><th>Portugal</th><td>Primeira Liga, Taça de Portugal</td></tr>
+        <tr><th>Österreich, Dänemark, Türkei</th><td>jeweils nur 1. Liga</td></tr>
+        <tr><th>Argentinien</th><td>Liga Profesional, Primera Nacional, Copa Argentina</td></tr>
+        <tr><th>Uruguay, Brasilien</th><td>1. und 2. Liga</td></tr>
+        <tr><th>Europapokal</th><td>Champions League, Europa League, Conference League</td></tr>
+      </table>
+      <p class="note"><b>Nicht abfragbar:</b> Regionalliga West und Südwest, alle anderen Oberligen (z. B. Mittelrhein, Westfalen, Bayernliga) und alles darunter (Landes-, Bezirks-, Kreisliga), Belgiens 2. Liga, 2. Ligen in Österreich, Dänemark und Türkei, Schweiz, Polen, Tschechien, Wales, Chile, Paraguay, Frauen- und Jugendfußball. Solche Spiele findest du z. B. auf <a href="https://www.fussball.de" target="_blank" rel="noopener">fussball.de</a>.</p>
+      <p class="note">Quellen: ESPN (alles außer 3. Liga und darunter) und OpenLigaDB (3. Liga, Regional- und Oberligen; von Fans gepflegt, daher manchmal lückenhaft). Zuschauerzahlen liefern beide praktisch nie – dafür gibt es beim Eintragen „Zuschauer nachschlagen“.</p>
     </div>
     <div class="opt">
       <h3>Next Game</h3>
       <div class="two">
         <div><label for="o_min">Standard: mind. Plätze</label><input id="o_min" type="number" inputmode="numeric" min="0" step="1"></div>
-        <div><label for="o_rad">Standard: Umkreis</label><select id="o_rad"><option value="50">50 km</option><option value="100">100 km</option><option value="200">200 km</option><option value="400">400 km</option></select></div>
+        <div><label for="o_rad">Standard: Umkreis</label><select id="o_rad"></select></div>
       </div>
       <label class="chk"><input type="checkbox" id="o_unk"> Spiele ohne bekannte Stadiongröße anzeigen</label>
     </div>

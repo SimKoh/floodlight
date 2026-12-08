@@ -142,8 +142,11 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let filt='all',editId=null;
 /* Optionen */
 const OK=KEY+'.opt';
-let OPT={min:25000,rad:100,unk:true};
+let OPT={min:10000,rad:100,unk:true};
 try{OPT={...OPT,...JSON.parse(localStorage.getItem(OK)||'{}')}}catch(_){}
+const RADS=[5,10,25,50,100,200,300,500];
+const snapRad=r=>RADS.reduce((b,x)=>Math.abs(x-r)<Math.abs(b-r)?x:b,RADS[0]);
+if(!OPT.v2){OPT.min=10000;OPT.rad=snapRad(+OPT.rad||100);OPT.v2=1;try{localStorage.setItem(OK,JSON.stringify(OPT))}catch(_){}}
 const saveOpt=()=>{try{localStorage.setItem(OK,JSON.stringify(OPT))}catch(_){}};
 try{localStorage.removeItem(KEY+'.afkey')}catch(_){}
 /* Länder: ISO, Name bei API-Football, Name in der App */
@@ -439,7 +442,7 @@ function prefill(o){
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-add]');if(!b)return;const s=NGL[+b.dataset.add];if(!s||!s.g)return;
   prefill({stadium:s.name,team:s.g.h,city:s.city,country:s.co,date:$('n_date').value,match:s.g.h+' – '+s.g.a,score:s.g.score||'',comp:s.g.lg,cap:s.cap,lat:s.lat,lng:s.lng})});
-const ngSrcNote=()=>{$('ngSrc').innerHTML='Spiele: ESPN (1. und 2. Ligen vieler Länder, Pokale, Europapokal) und OpenLigaDB (3. Liga, Regionalliga Bayern, Nord und Nordost, einige Oberligen). Stadion und Größe kommen aus der App-Liste, deinen eigenen Grounds oder Wikidata; fehlt alles, steht „Größe unbekannt“. Amateurligen (Mittelrheinliga, Landesliga, Kreisliga …) sind nicht dabei – die findest du auf <a href="https://www.fussball.de" target="_blank" rel="noopener">fussball.de</a> und trägst sie danach selbst ein.'};
+const ngSrcNote=()=>{$('ngSrc').innerHTML='Spiele: ESPN (1. und 2. Ligen vieler Länder, Pokale, Europapokal) und OpenLigaDB (3. Liga, Regionalliga Bayern, Nord und Nordost, einige Oberligen). Stadion und Größe kommen aus der App-Liste, deinen eigenen Grounds oder Wikidata; fehlt alles, steht „Größe unbekannt“. Welche Ligen genau dabei sind, steht unter <a href="#optionen">Optionen → Info</a>. Amateurligen findest du auf <a href="https://www.fussball.de" target="_blank" rel="noopener">fussball.de</a> und trägst sie danach selbst ein.'};
 async function pool(items,n,fn){let i=0;const run=async()=>{while(i<items.length){const k=i++;await fn(items[k],k)}};await Promise.all(Array.from({length:Math.min(n,items.length)},run))}
 function isosNear(loc,r){
   const isos=new Set();if(loc.iso&&CTRY[loc.iso.toUpperCase()])isos.add(loc.iso.toUpperCase());
@@ -529,7 +532,12 @@ function fillOpt(){
   $('o_cache').textContent=n?`${n} gespeicherte Abfragen (ca. ${nf.format(kb)} KB): Spielpläne, Orte und ${clubs} Vereine aus Wikidata. Macht wiederholte Suchen schneller.`:'Leer.';
 }
 $('o_min').addEventListener('change',()=>{OPT.min=Math.max(0,+$('o_min').value||0);saveOpt();$('n_min').value=OPT.min});
-$('o_rad').addEventListener('change',()=>{OPT.rad=+$('o_rad').value;saveOpt();$('n_rad').value=String(OPT.rad)});
+$('o_rad').addEventListener('change',()=>{OPT.rad=+$('o_rad').value;saveOpt();setRad(OPT.rad)});
+/* Umkreis als Auswahlknöpfe */
+function setRad(r){$('n_rad').value=String(r);document.querySelectorAll('#radChips .chip').forEach(b=>{const on=+b.dataset.r===+r;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)})}
+$('radChips').innerHTML=RADS.map(r=>`<button type="button" class="chip" data-r="${r}" aria-pressed="false">${r} km</button>`).join('');
+$('radChips').addEventListener('click',e=>{const b=e.target.closest('[data-r]');if(b)setRad(b.dataset.r)});
+$('o_rad').innerHTML=RADS.map(r=>`<option value="${r}">${r} km</option>`).join('');
 $('o_unk').addEventListener('change',()=>{OPT.unk=$('o_unk').checked;saveOpt()});
 $('o_clear').addEventListener('click',()=>{CACHE={};try{localStorage.removeItem(CK)}catch(_){}fillOpt()});
 $('copyBtn').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(JSON.stringify(S));$('copyMsg').textContent='Kopiert.'}catch(_){$('exp').select();$('copyMsg').textContent='Text ist markiert – bitte manuell kopieren.'}});
@@ -552,7 +560,7 @@ function route(){
 function openFormFresh(){F.forEach(k=>$('f_'+k).value='');$('f_sport').value='Fußball';$('f_date').value=today();coords=null;$('formTitle').textContent='Ground eintragen';$('fxBox').hidden=false;$('fxPick').innerHTML='';$('fxMsg').textContent='Findet das Spiel über Datum und Verein oder Stadion und füllt Spiel, Ergebnis und Wettbewerb aus.';updLook()}
 window.addEventListener('hashchange',route);
 $('n_date').value=today();
-$('n_min').value=OPT.min;$('n_rad').value=String(OPT.rad);
+$('n_min').value=OPT.min;setRad(OPT.rad);
 try{const p=JSON.parse(localStorage.getItem(KEY+'.ng')||'null');if(p&&p.place)$('n_place').value=p.place}catch(_){}
 route();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
