@@ -99,6 +99,27 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;vertical-align:-1px;border:2px solid var(--pitch)}
 .legend i.g{background:#7d8f85;border:0;width:7px;height:7px}
 .mapcard .note{padding:2px 14px 12px;margin:0}
+.bk{background:light-dark(#fff3cf,#3a3213);color:light-dark(#5c4400,#ffe58a);border-radius:12px;padding:10px 14px;margin:16px 0 0;font-size:14px}
+.bk a{color:inherit;font-weight:700}
+.stats{background:var(--card);border:1px solid var(--line);border-radius:14px;margin:16px 0 0;padding:14px}
+.stats h3{font-size:22px;margin:0 0 8px}.stats h4{font-family:"Barlow Condensed";font-weight:800;font-size:18px;margin:14px 0 6px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.kpi{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:12px;color:var(--mut);line-height:1.25}
+.kpi b{display:block;font-family:"Barlow Condensed";font-size:24px;color:var(--ink);line-height:1.1}
+.mst{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.ms{border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:13px}
+.ms b{display:block;font-size:14px}.ms .pb{height:6px;border-radius:9px;background:light-dark(#e7ece7,#1d2e25);margin-top:6px;overflow:hidden}.ms .pb i{display:block;height:100%;background:var(--led)}
+.yr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px;margin:4px 0;width:100%;background:none;border:0;padding:2px 0;cursor:pointer;color:inherit;text-align:left}
+.yr .yb{height:12px;border-radius:6px;background:light-dark(#dfe8e2,#1d2e25);overflow:hidden;display:flex}.yr .yb i{display:block;height:100%;background:var(--pitch2)}.yr .yb i.n{background:var(--led)}
+.flags{display:flex;flex-wrap:wrap;gap:6px}.flags span{background:var(--bg);border-radius:99px;padding:3px 10px;font-size:13px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 4px}
+.filters select{flex:1 1 30%;min-height:38px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 8px;font-size:14px}
+.crow{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:8px;align-items:center;padding:9px 4px;border-bottom:1px solid var(--line);font-size:14px;cursor:pointer;background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left;color:inherit}
+.crow .cd{font-family:"Barlow Condensed";font-weight:800;color:var(--mut)}.crow .ck{color:var(--mut);font-size:12px;white-space:nowrap}
+dialog#homeDlg{border:0;border-radius:16px;padding:20px;max-width:420px;width:calc(100% - 32px);background:var(--card);color:var(--ink)}
+dialog#homeDlg::backdrop{background:#0008}
+dialog#homeDlg h3{font-size:26px;margin-bottom:6px}
+dialog#homeDlg input{width:100%;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 12px;margin:6px 0}
 </style>
 <section class="view" id="v-start">
   <div class="board">
@@ -113,16 +134,23 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
     </div>
   </div>
   <div class="wrap">
+    <div id="bkHint"></div>
     <div class="mapcard" id="mapCard">
-      <div class="maphead"><h3>Deine Karte</h3><div class="chips"><button class="chip" data-mf="world">Welt</button><button class="chip" data-mf="eu">Europa</button><button class="chip" data-mf="sa">Südamerika</button><button class="chip" data-mf="mine">Meine Grounds</button></div></div>
+      <div class="maphead"><h3>Deine Karte</h3><div class="chips"><button class="chip" data-mf="mine">Meine Grounds</button><button class="chip" data-mf="home">Daheim</button><button class="chip" data-mf="world">Alle</button></div></div>
       <div id="map" class="map" aria-label="Karte der Stadien"></div>
       <div class="legend"><span><i style="background:#ffd43b"></i>Fußball besucht</span><span><i style="background:#ff7a45"></i>Andere Sportart besucht</span><span><i class="g"></i>Noch offen</span></div>
       <p class="note" id="mapNote">Zoomen mit + / −, Mausrad oder zwei Fingern. Punkt antippen für Details.</p>
     </div>
+    <div class="stats" id="stats"></div>
+    <h3 style="font-size:26px;margin:22px 0 0">Deine Besuche</h3>
     <div class="tools">
-      <input id="q" type="search" placeholder="Stadion, Verein, Stadt suchen" aria-label="Suche">
+      <input id="q" type="search" placeholder="Stadion, Verein, Stadt, Begleitung suchen" aria-label="Suche">
       <div class="chips" id="chips"></div>
     </div>
+    <div class="filters">
+      <select id="fl_country" aria-label="Land"></select><select id="fl_year" aria-label="Jahr"></select><select id="fl_comp" aria-label="Wettbewerb"></select><select id="fl_with" aria-label="Begleitung"></select><select id="fl_rate" aria-label="Bewertung"></select>
+    </div>
+    <div class="row" style="align-items:center;margin:4px 0 0"><button class="chip" id="fl_compact" type="button" aria-pressed="false">Kompakt</button><button class="chip" id="fl_reset" type="button">Filter zurücksetzen</button><span class="note" id="flCount"></span></div>
     <div id="list"></div>
   </div>
 </section>
@@ -160,6 +188,7 @@ button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
       <div><label for="f_city">Stadt</label><input id="f_city"></div>
       <div><label for="f_country">Land</label><input id="f_country"></div>
       <div><label for="f_rating">Bewertung</label><select id="f_rating"><option value="">–</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+      <div class="full"><label for="f_with">Begleitung</label><input id="f_with" list="dlWith" placeholder="z. B. Max, Lisa"><div class="hint">Mehrere Namen mit Komma trennen.</div></div>
       <div class="full"><label for="f_notes">Notizen</label><textarea id="f_notes" placeholder="Stimmung, Bratwurst, Anreise …"></textarea></div>
       <div class="full row"><button class="btn pri" type="submit" id="saveBtn">Speichern</button><button class="btn" type="button" id="cancelBtn">Abbrechen</button></div>
     </form>
@@ -193,10 +222,11 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
 <section class="view" id="v-next">
   <div class="wrap pad">
     <h2>Next Game</h2>
-    <p class="note">Fußballspiele in der Nähe: Ort, Datum und Mindestgröße des Stadions angeben.</p>
+    <p class="note">Fußballspiele in der Nähe: Ort, Datum oder Zeitraum (bis 14 Tage) und Mindestgröße des Stadions angeben.</p>
     <form class="ng" id="ng">
       <div class="pl"><label for="n_place">Ort</label><div style="display:flex;gap:8px"><input id="n_place" list="dlCities" required placeholder="z. B. Köln"><button class="btn" type="button" id="geoBtn" style="flex:none">Standort</button></div></div>
-      <div><label for="n_date">Datum</label><input id="n_date" type="date" required></div>
+      <div><label for="n_date">Von</label><input id="n_date" type="date" required></div>
+      <div><label for="n_date2">Bis (optional)</label><input id="n_date2" type="date"></div>
       <div><label for="n_min">Mind. Plätze</label><input id="n_min" type="number" inputmode="numeric" min="0" step="1" value="10000"></div>
       <div class="rad"><span class="lbl" id="radLbl">Umkreis</span><input type="hidden" id="n_rad" value="100"><div class="chips" id="radChips" role="group" aria-labelledby="radLbl"></div></div>
       <div class="go"><button class="btn pri" type="submit" style="width:100%">Spiele suchen</button></div>
@@ -257,6 +287,13 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
   <div class="wrap pad">
     <h2>Optionen</h2>
     <div class="opt">
+      <h3>Homeground</h3>
+      <p class="note">Von hier aus rechnet die App die Kilometer zu deinen Grounds.</p>
+      <p class="note" id="o_homeCur"></p>
+      <label for="o_home">Stadion, Verein oder Ort</label><input id="o_home" list="dlStadiums" placeholder="z. B. Deutsche Bank Park">
+      <div class="row"><button class="btn pri" id="o_homeBtn" type="button">Speichern</button><span class="status" id="o_homeMsg"></span></div>
+    </div>
+    <div class="opt">
       <h3>Info: Welche Ligen gehen?</h3>
       <p class="note">Next Game und „Ergebnis abrufen“ finden nur Spiele aus diesen Wettbewerben. Andere Spiele kannst du jederzeit von Hand eintragen.</p>
       <table class="lg">
@@ -286,12 +323,23 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
       <label class="chk"><input type="checkbox" id="o_unk"> Spiele ohne bekannte Stadiongröße anzeigen</label>
     </div>
     <div class="opt">
-      <h3>Backup</h3>
-      <p class="note">Deine Einträge liegen nur auf diesem Gerät. Kopiere das Backup regelmäßig, z. B. in eine Notiz, und füge es auf einem anderen Gerät wieder ein.</p>
+      <h3>Backup &amp; iCloud</h3>
+      <p class="note">Deine Einträge liegen nur auf diesem iPhone. So sicherst du sie in iCloud: „In iCloud sichern“ antippen, im Teilen-Menü „In Dateien sichern“ wählen, dann „iCloud Drive“ und z. B. einen Ordner „Floodlight“. Auf einem anderen Gerät oder nach einem Wechsel holst du sie mit „Aus Datei wiederherstellen“ zurück. Die App erinnert dich, wenn die letzte Sicherung über 30 Tage her ist.</p>
+      <p class="note" id="bkLast"></p>
+      <div class="row"><button class="btn pri" id="bkSave" type="button">In iCloud sichern</button><label class="btn" for="bkFile" style="display:inline-flex;align-items:center;margin:0">Aus Datei wiederherstellen</label><input id="bkFile" type="file" accept=".json,application/json" hidden></div>
+      <p class="status" id="bkMsg"></p>
+      <details><summary class="note">Alternativ: als Text kopieren und einfügen</summary>
       <label for="exp">Backup (JSON)</label><textarea id="exp" readonly rows="5"></textarea>
-      <div class="row"><button class="btn pri" id="copyBtn" type="button">Backup kopieren</button><span class="status" id="copyMsg"></span></div>
+      <div class="row"><button class="btn" id="copyBtn" type="button">Backup kopieren</button><span class="status" id="copyMsg"></span></div>
       <label for="imp">Backup einfügen</label><textarea id="imp" rows="4" placeholder='{"visits":[ … ]}'></textarea>
       <div class="row"><button class="btn" id="impBtn" type="button">Importieren (ersetzt alles)</button><span class="status" id="impMsg"></span></div>
+      </details>
+    </div>
+    <div class="opt">
+      <h3>CSV-Import &amp; -Export</h3>
+      <p class="note">Für Listen aus Excel, Numbers oder anderen Apps: eine Zeile pro Besuch, erste Zeile mit den Spaltennamen, getrennt durch Semikolon oder Komma. Pflicht sind <b>Datum</b> und <b>Stadion</b>. Optional: Stadt, Land, Heim, Gast, Ergebnis, Wettbewerb, Zuschauer, Kapazität, Sportart, Begleitung, Bewertung (1–5), Notizen. Datum als 01.11.2026 oder 2026-11-01. Was schon da ist (gleiches Datum und Stadion), wird übersprungen.</p>
+      <div class="row"><label class="btn pri" for="csvFile" style="display:inline-flex;align-items:center;margin:0">CSV importieren</label><input id="csvFile" type="file" accept=".csv,text/csv,text/plain" hidden><button class="btn" id="csvTpl" type="button">Vorlage</button><button class="btn" id="csvExp" type="button">Als CSV exportieren</button></div>
+      <p class="status" id="csvMsg"></p>
     </div>
     <div class="opt">
       <h3>Zwischenspeicher</h3>
@@ -318,6 +366,10 @@ input[type=date]{text-align:left}input::-webkit-date-and-time-value{text-align:l
 
 <datalist id="dlStadiums"></datalist>
 <datalist id="dlCities"></datalist>
+<datalist id="dlWith"></datalist>
+<dialog id="homeDlg"><h3>Willkommen bei Floodlight</h3><p class="note">Was ist dein Homeground? Dann zeigt dir die App, wie weit du für jeden Ground gereist bist.</p>
+<label for="h_in" style="font-weight:600;font-size:14px">Stadion, Verein oder Ort</label><input id="h_in" list="dlStadiums" placeholder="z. B. Deutsche Bank Park">
+<p class="status" id="h_msg"></p><div class="row"><button class="btn pri" id="h_ok" type="button">Speichern</button><button class="btn" id="h_skip" type="button">Später</button></div></dialog>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="app.js"></script>
