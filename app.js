@@ -230,7 +230,7 @@ function renderStats(){
    :`<p class="note">Lege unter <a href="#optionen">Optionen</a> deinen Homeground fest, dann siehst du hier deine Kilometer.</p>`}
   <h4>Meilensteine</h4><div class="mst">${msTile('Grounds',seen.size,MS.grounds)}${msTile('Länder',Object.keys(C).filter(n=>n!=='Unbekannt').length,MS.countries)}${msTile('Spiele',V.length,MS.visits)}${OPT.home?msTile('Weitester Ground',far?far.km:0,MS.far,' km'):''}
    <div class="ms"><b>${full?'🏅 '+full+' '+(full===1?'Liga':'Ligen')+' komplett':'Noch keine Liga komplett'}</b>${best?'Am weitesten: '+esc(best.L[1])+' '+best.pct+' %':'Ligen-Daten laden im Hintergrund'}<div class="pb"><i style="width:${best?best.pct:0}%"></i></div></div></div>
-  <h4>Jahre <span class="note" style="font-family:Barlow">· gelb = neue Grounds, antippen filtert</span></h4>
+  <h4>Jahre <span class="note" style="font-family:Barlow">· gelb = neue Grounds, antippen zeigt die Besuche</span></h4>
   ${ys.map(y=>`<button type="button" class="yr" data-fy="${y}"><span>${y}</span><span class="yb"><i class="n" style="width:${100*byY[y].neu/maxY}%"></i><i style="width:${100*(byY[y].n-byY[y].neu)/maxY}%"></i></span><span>${byY[y].n} · ${byY[y].neu} neu</span></button>`).join('')}
   <h4>Länder</h4><div class="flags">${cs.map(([n,o])=>`<span>${flag(o.iso)} ${esc(n)} ${o.n}</span>`).join('')}</div>
   ${ws.length?`<h4>Begleitung</h4><div class="flags">${ws.map(([n,c])=>`<span>${esc(n)} ${c}×</span>`).join('')}</div>`:''}`;
@@ -262,7 +262,7 @@ function fillFilters(){
 [['fl_country','country'],['fl_year','year'],['fl_comp','comp'],['fl_with','with'],['fl_rate','rate']].forEach(([id,k])=>$(id).addEventListener('change',()=>{FL[k]=$(id).value;render()}));
 $('fl_compact').addEventListener('click',()=>{OPT.compact=!OPT.compact;saveOpt();render()});
 $('fl_reset').addEventListener('click',()=>{Object.keys(FL).forEach(k=>FL[k]='');$('q').value='';filt='all';render()});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-fy]');if(!b)return;FL.year=FL.year===b.dataset.fy?'':b.dataset.fy;render();$('q').scrollIntoView({behavior:'smooth',block:'center'})});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-fy]');if(!b)return;FL.year=b.dataset.fy;if(location.hash!=='#start')location.hash='start';else render();setTimeout(()=>$('q').scrollIntoView({behavior:'smooth',block:'center'}),80)});
 /* Homeground festlegen: Stadion aus der Liste, Verein (Wikidata) oder Ort */
 async function resolveHome(q){
   q=String(q||'').trim();if(!q)return null;const v=norm(q);
@@ -276,7 +276,7 @@ async function saveHome(input,msgEl){
   msgEl.className='status';msgEl.textContent='Suche …';
   let r=null;try{r=await resolveHome(input)}catch(_){}
   if(!r){msgEl.className='status err';msgEl.textContent='Nicht gefunden. Versuch den Stadionnamen aus der Liste, den Vereinsnamen oder eine Stadt.';return false}
-  OPT.home=r;saveOpt();msgEl.textContent='Gespeichert: '+r.name+'.';if($('v-start').classList.contains('on'))render();return true;
+  OPT.home=r;saveOpt();msgEl.textContent='Gespeichert: '+r.name+'.';if($('v-start').classList.contains('on'))render();if($('v-karte').classList.contains('on')){renderStats();buildMap()}return true;
 }
 $('h_ok').addEventListener('click',async()=>{if(await saveHome($('h_in').value,$('h_msg')))$('homeDlg').close()});
 $('h_skip').addEventListener('click',()=>{OPT.homeSkip=1;saveOpt();$('homeDlg').close()});
@@ -318,7 +318,7 @@ function focusMap(k,anim=true){
   if(k==='eu')MAP.setView([50,9],4,o);else if(k==='sa')MAP.setView([-30,-62],4,o);else MAP.setView([25,10],2,o);
 }
 document.addEventListener('click',e=>{const b=e.target.closest('[data-mf]');if(b)focusMap(b.dataset.mf)});
-let rsT;window.addEventListener('resize',()=>{clearTimeout(rsT);rsT=setTimeout(()=>{if($('v-start').classList.contains('on'))buildMap()},250)});
+let rsT;window.addEventListener('resize',()=>{clearTimeout(rsT);rsT=setTimeout(()=>{if($('v-karte').classList.contains('on'))buildMap()},250)});
 new MutationObserver(()=>buildMap()).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>buildMap());
 
@@ -955,15 +955,16 @@ $('csvExp').addEventListener('click',()=>{
 $('impBtn').addEventListener('click',()=>{try{const o=JSON.parse($('imp').value);if(!o||!Array.isArray(o.visits))throw 0;o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits};save();$('impMsg').textContent=o.visits.length+' Einträge importiert.';$('imp').value='';fillExp();render()}catch(_){$('impMsg').textContent='Das ist kein gültiges Backup.'}});
 
 /* routing */
-const VIEWS=['start','neu','next','ligen','optionen'];
+const VIEWS=['start','karte','neu','next','ligen','optionen'];
 function route(){
   let h=location.hash.slice(1);if(h==='daten')h='optionen';const v=VIEWS.includes(h)?h:'start';
   VIEWS.forEach(x=>$('v-'+x).classList.toggle('on',x===v));
-  document.querySelectorAll('.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===v));
+  document.querySelectorAll('.tabs a').forEach(a=>a.classList.toggle('on',a.dataset.v===(v==='neu'?'start':v)));
   if(v!=='neu')editId=null;
   if(v==='neu'&&!skipReset&&!editId)openFormFresh();
   skipReset=false;
   if(v==='start')render();
+  if(v==='karte'){renderStats();buildMap()}
   if(v==='optionen'){fillExp();fillOpt()}
   if(v==='next')ngSrcNote();
   if(v==='ligen')ligLoad();
