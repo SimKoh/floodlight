@@ -574,7 +574,7 @@ function wpGroups(k){
   })().finally(()=>{delete WPP[k]}));
 }
 async function ligTeams(L){
-  const [id,,,,src,pg,rx]=L;const key='tm2:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
+  const [id,,,,src,pg,rx]=L;const key='tm3:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
   let d;
   if(src==='wp'){
     const G=await wpGroups(pg);
@@ -585,16 +585,37 @@ async function ligTeams(L){
     d=tab.teams.map(t=>{const s=st.find(x=>sameClub(x.name,t.name));return{name:t.name,logo:'',st:s?s.st:'',cap:s?s.cap:0}});
   }
   else if(src==='ol'){const j=await getJSON('https://api.openligadb.de/getavailableteams/'+id+'/'+curSeason());d=(Array.isArray(j)?j:[]).map(t=>({name:t.teamName,logo:t.teamIconUrl||'',qid:t.wikidataId||''}))}
-  else{const j=await getJSON('https://site.api.espn.com/apis/site/v2/sports/soccer/'+id+'/teams');const T=(((j.sports||[])[0]||{}).leagues||[{}])[0].teams||[];d=T.map(x=>{const t=x.team||{};return{name:t.displayName||t.name||'',logo:((t.logos||[])[0]||{}).href||''}})}
+  else d=await espnTeams(id);
   d=d.filter(t=>t.name);cacheSet(key,d);return d;
+}
+/* ESPN: Vereine und ihr Heimstadion aus den Spielen der letzten 4 Monate und der nächsten 30 Tage der laufenden Saison */
+async function espnTeams(id){
+  const now=new Date(),y=now.getFullYear();const cal=/^(arg|bra|uru)\./.test(id);
+  let ss=cal?new Date(y,0,15):new Date(curSeason(),6,15);if(ss>now)ss=new Date(y-1,0,15);
+  let a=new Date(now-120*864e5);if(a<ss)a=ss;const b=new Date(+now+30*864e5);
+  const f=d=>d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate());
+  const j=await getJSON('https://site.api.espn.com/apis/site/v2/sports/soccer/'+id+'/scoreboard?limit=1000&dates='+f(a)+'-'+f(b));
+  const T=new Map();
+  (j.events||[]).forEach(e=>{const c=(e.competitions||[])[0]||{};const vn=(c.venue||{}).fullName||'';
+    (c.competitors||[]).forEach(x=>{const t=x.team||{};const n=t.displayName||t.name;if(!n)return;
+      let r=T.get(n);if(!r){r={name:n,logo:t.logo||((t.logos||[])[0]||{}).href||'',v:{}};T.set(n,r)}
+      if(x.homeAway==='home'&&vn)r.v[vn]=(r.v[vn]||0)+1})});
+  return[...T.values()].map(r=>{const v=Object.entries(r.v).sort((p,q)=>q[1]-p[1])[0];return{name:r.name,logo:r.logo,st:v?v[0]:''}});
 }
 /* gleicher Verein? Zweite Mannschaften (II, U23) zählen getrennt */
 const isReserve=n=>{const t=norm(n).split(' ');return t.some(x=>x==='ii'||x==='iii'||x==='u23'||x==='u21'||x==='b')||t[t.length-1]==='2'};
-const sameClub=(a,b)=>!!a&&!!b&&isReserve(a)===isReserve(b)&&(teamHit(a,b)||teamHit(b,a));
+/* streng: alle prägenden Namensteile müssen passen, der Stadtname allein reicht nicht (1. FC Frankfurt ≠ Eintracht Frankfurt, Viktoria Köln ≠ 1. FC Köln) */
+const CLUBGEN=new Set(['fc','sv','sc','tsv','vfl','vfb','vfr','ssv','fsv','spvgg','spvg','tus','sg','ev','e','v','ac','as','cf','cd','ud','afc','sk','fk','kv','krc','rsc','ssc','de','la','del','ii','iii','u23','u21','b','fussball','calcio','futbol','clube','cp','ssd','asd','bk','if','club','sportclub','sportverein','bsc']);
+const CLUBALIAS={...ALIAS,internazionale:'inter',hamburger:'hamburg',munchner:'munchen',koelner:'koln',kolner:'koln',gladbach:'monchengladbach',mgladbach:'monchengladbach'};
+const clubTok=n=>norm(n).split(' ').map(t=>CLUBALIAS[t]||t).filter(t=>t&&!CLUBGEN.has(t)&&!/^\d+$/.test(t));
+const tokEq=(x,y)=>x===y||(x.length>=6&&y.length>=6&&(x.startsWith(y)||y.startsWith(x)));
+const sameClub=(a,b)=>{if(!a||!b||isReserve(a)!==isReserve(b))return false;const A=clubTok(a),B=clubTok(b);if(!A.length||!B.length)return norm(a)===norm(b);
+  return A.every(x=>B.some(y=>tokEq(x,y)))&&B.every(y=>A.some(x=>tokEq(x,y)))};
 const homeOf=v=>String(v.match||'').split(/\s+[–-]\s+/)[0].trim();
 function teamPlace(t){
   const d=DB.find(s=>s.t.split('/').some(x=>sameClub(x.trim(),t.name)));
   if(d)return{st:d.n,lat:d.lat,lng:d.lng};
+  const k=t.st&&DB.find(s=>norm(s.n)===norm(t.st));if(k)return{st:k.n,lat:k.lat,lng:k.lng};
   const c=(t.qid&&cacheGet('club:'+t.qid,24*60))||cacheGet('club:'+norm(t.name),24*60);
   if(c&&c.d)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng};
   return{st:t.st||'',lat:null,lng:null};
