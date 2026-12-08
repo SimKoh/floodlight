@@ -319,9 +319,10 @@ async function locate(q){
 }
 /* Spieldaten: ESPN (öffentliche Scoreboards) und OpenLigaDB (Community-Datenbank, v. a. untere deutsche Ligen) */
 const CK=KEY+'.cache';
+const CLUBTTL=24*90;
 let CACHE={};try{CACHE=JSON.parse(localStorage.getItem(CK)||'{}')}catch(_){CACHE={}}
-/* aufräumen: Einträge älter als 61 Tage sind ohnehin abgelaufen */
-{const old=Date.now()-61*864e5;let n=0;Object.keys(CACHE).forEach(k=>{if(!CACHE[k]||CACHE[k].t<old){delete CACHE[k];n++}});if(n)try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){}}
+/* aufräumen: abgelaufene Einträge entfernen (Orte nach einem Jahr, alles andere nach 91 Tagen) */
+{let n=0;Object.keys(CACHE).forEach(k=>{const max=(k.startsWith('geo:')?366:91)*864e5;if(!CACHE[k]||Date.now()-CACHE[k].t>max){delete CACHE[k];n++}});if(n)try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){}}
 function cacheSet(path,d){CACHE[path]={t:Date.now(),d};try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(_){const keep={};keep[path]=CACHE[path];CACHE=keep;try{localStorage.setItem(CK,JSON.stringify(CACHE))}catch(__){}}}
 const cacheGet=(path,ttlH)=>{const c=CACHE[path];return c&&Date.now()-c.t<ttlH*3600e3?c:null};
 const ESPN_L={DE:['ger.1','ger.2','ger.dfb_pokal'],GB:['eng.1','eng.2','eng.3','eng.4','eng.5','eng.fa','eng.league_cup'],SCO:['sco.1','sco.2'],ES:['esp.1','esp.2','esp.copa_del_rey'],IT:['ita.1','ita.2','ita.coppa_italia'],FR:['fra.1','fra.2','fra.coupe_de_france'],NL:['ned.1','ned.2','ned.cup'],BE:['bel.1'],PT:['por.1','por.taca.portugal'],AT:['aut.1'],DK:['den.1'],TR:['tur.1'],AR:['arg.1','arg.2','arg.copa'],UY:['uru.1','uru.2'],BR:['bra.1','bra.2']};
@@ -382,7 +383,7 @@ function wdIsClub(e){const p31=wdIds(e,'P31');const ds=e&&e.descriptions?((e.des
   return p31.includes('Q476028')||p31.includes('Q103229495')||p31.includes('Q1194951')||(wdIds(e,'P641').includes('Q2736')&&!/spieler|player|trainer|coach/i.test(ds))||(CLUB_RX.test(ds)&&/verein|club|klub|mannschaft|team|reserve/i.test(ds))}
 async function clubInfo(name){
   if(!name)return null;
-  const key='club:'+norm(name);const c=cacheGet(key,24*60);if(c)return c.d;
+  const key='club:'+norm(name);const c=cacheGet(key,CLUBTTL);if(c)return c.d;
   let d=null;
   try{
     const sr=await getJSON(WD+'action=wbsearchentities&type=item&limit=7&language=de&uselang=de&search='+encodeURIComponent(name));
@@ -401,13 +402,13 @@ async function venueOf(club){
 }
 /* Verein direkt über die Wikidata-Nummer (OpenLigaDB liefert sie mit) */
 async function clubById(qid){
-  const key='club:'+qid;const c=cacheGet(key,24*60);if(c)return c.d;
+  const key='club:'+qid;const c=cacheGet(key,CLUBTTL);if(c)return c.d;
   let d=null;try{const E=await wdGet([qid]);if(E[qid])d=await venueOf(E[qid])}catch(_){return null}
   cacheSet(key,d);return d;
 }
 /* Stadien gesammelt über die verlinkten Wikipedia-Artikel: Artikel → Wikidata-Verein → Heimstadion (P115) */
 async function clubsByWiki(titles){
-  titles=[...new Set(titles.filter(t=>t&&!cacheGet('club:wt:'+t,24*60)))];if(!titles.length)return;
+  titles=[...new Set(titles.filter(t=>t&&!cacheGet('club:wt:'+t,CLUBTTL)))];if(!titles.length)return;
   const chunk=(a,n)=>Array.from({length:Math.ceil(a.length/n)},(_,i)=>a.slice(i*n,i*n+n));
   const q={};
   for(const part of chunk(titles,50)){
@@ -587,7 +588,7 @@ const curSeason=()=>{const d=new Date();return d.getMonth()>=6?d.getFullYear():d
 const wpTitle=k=>{const y=curSeason();return y+'–'+String((y+1)%100).padStart(2,'0')+' '+(k==='R'?'Regionalliga':'Oberliga')};
 const WPP={};
 function wpGroups(k){
-  const key='wp2:'+wpTitle(k);const c=cacheGet(key,24*7);if(c)return Promise.resolve(c.d);
+  const key='wp2:'+wpTitle(k);const c=cacheGet(key,LIGTTL);if(c)return Promise.resolve(c.d);
   return WPP[k]||(WPP[k]=(async()=>{
     const j=await getJSON('https://en.wikipedia.org/w/api.php?action=parse&format=json&formatversion=2&redirects=1&prop=text&origin=*&page='+encodeURIComponent(wpTitle(k)));
     if(!j.parse||!j.parse.text)throw new Error('missing');
@@ -613,8 +614,12 @@ function wpGroups(k){
     cacheSet(key,out);return out;
   })().finally(()=>{delete WPP[k]}));
 }
-async function ligTeams(L){
-  const [id,,,,src,pg,rx]=L;const key='tm4:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
+/* Haltbarkeit: Vereinslisten 14 Tage, Stadien 90 Tage */
+const LIGTTL=24*14;
+const TP={};
+function ligTeams(L){const id=L[0];return TP[id]||(TP[id]=ligTeams0(L).finally(()=>{delete TP[id]}))}
+async function ligTeams0(L){
+  const [id,,,,src,pg,rx]=L;const key='tm4:'+id+':'+curSeason();const c=cacheGet(key,LIGTTL);if(c)return c.d;
   let d;
   if(src==='wp'){
     const G=await wpGroups(pg);
@@ -662,7 +667,7 @@ function teamPlace(t){
   if(d)return{st:d.n,lat:d.lat,lng:d.lng,cap:d.cap,city:d.c};
   const k=t.st&&DB.find(s=>norm(s.n)===norm(t.st));if(k)return{st:k.n,lat:k.lat,lng:k.lng,cap:k.cap,city:k.c};
   const ok=c=>c&&c.d?c:null;
-  const c=ok(t.wt&&cacheGet('club:wt:'+t.wt,24*60))||ok(t.qid&&cacheGet('club:'+t.qid,24*60))||ok(cacheGet('club:'+norm(t.name),24*60));
+  const c=ok(t.wt&&cacheGet('club:wt:'+t.wt,CLUBTTL))||ok(t.qid&&cacheGet('club:'+t.qid,CLUBTTL))||ok(cacheGet('club:'+norm(t.name),CLUBTTL));
   if(c)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng,cap:t.cap||c.d.cap||0,city:c.d.city||''};
   return{st:t.st||'',lat:null,lng:null,cap:t.cap||0,city:''};
 }
@@ -698,7 +703,7 @@ function ligDraw(){
   ligSum();
   $('lgList').innerHTML=R.map(ligCard).join('')||'<div class="empty">Keine Ligadaten geladen.</div>';
   ligObserve();
-  $('lgNote').textContent='Teams der aktuellen Saison laut ESPN, OpenLigaDB (3. Liga) und Wikipedia (Regional- und Oberligen), einmal pro Woche neu geladen. Ein Stadion zählt als besucht, wenn du dort warst oder ein Spiel dieses Heimvereins eingetragen hast. Teilen sich zwei Vereine ein Stadion, zählt es einmal.'+(thin.length?' Nicht angezeigt, weil gerade keine vollständige Vereinsliste vorliegt: '+thin.join(', ')+'.':'');
+  $('lgNote').textContent='Teams der aktuellen Saison laut ESPN, OpenLigaDB (3. Liga) und Wikipedia (Regional- und Oberligen), alle 14 Tage neu geladen, Stadien alle 90 Tage. Beim App-Start werden alle Ligen nacheinander im Hintergrund vorbereitet. Ein Stadion zählt als besucht, wenn du dort warst oder ein Spiel dieses Heimvereins eingetragen hast. Teilen sich zwei Vereine ein Stadion, zählt es einmal.'+(thin.length?' Nicht angezeigt, weil gerade keine vollständige Vereinsliste vorliegt: '+thin.join(', ')+'.':'');
 }
 async function ligLoad(){
   if(ligBusy)return;ligBusy=true;const st=$('lgStatus');st.className='status';
@@ -709,21 +714,36 @@ async function ligLoad(){
   if(fail&&!out.length)st.className='status err';
   ligDraw();
 }
-/* fehlende Stadien nachschlagen (Wikipedia-Links → Wikidata, sonst Namenssuche) und die Liga neu zählen */
+/* fehlende Stadien nachschlagen (Wikipedia-Links → Wikidata, sonst Namenssuche) */
+async function enrichTeams(teams,msg){
+  const miss=teams.filter(t=>!teamPlace(t).st);if(!miss.length)return;
+  if(msg)msg(`Suche ${miss.length} Stadien …`);
+  try{await clubsByWiki(miss.map(t=>t.wt))}catch(_){}
+  const rest=miss.filter(t=>!teamPlace(t).st);let n=0;
+  await pool(rest,2,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg)msg(`Suche Stadien … ${n}/${rest.length}`)});
+}
+/* Liga neu zählen und ihre Karte an Ort und Stelle ersetzen (kein Springen beim Scrollen; sortiert wird beim nächsten Öffnen) */
+function ligRefresh(id){
+  const i=LIG.findIndex(x=>x.L[0]===id);if(i<0)return;LIG[i]=ligStats(LIG[i].L,LIG[i].teams);
+  const el=document.querySelector(`.lgc[data-lid="${id}"]`);if(el&&LIG[i].n>=10)el.outerHTML=ligCard(LIG[i]);
+  ligSum();
+}
 const ligDone=new Set();
 async function ligEnrich(id){
   if(ligDone.has(id))return;ligDone.add(id);
   const r=LIG.find(x=>x.L[0]===id);if(!r)return;
-  const miss=r.teams.filter(t=>!teamPlace(t).st);if(!miss.length)return;
-  const msg=()=>document.querySelector(`[data-ligmsg="${id}"]`);
-  if(msg())msg().textContent=`Suche ${miss.length} Stadien …`;
-  try{await clubsByWiki(miss.map(t=>t.wt))}catch(_){}
-  const rest=miss.filter(t=>!teamPlace(t).st);let n=0;
-  await pool(rest,3,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg())msg().textContent=`Suche Stadien … ${n}/${rest.length}`});
-  const i=LIG.indexOf(r);if(i<0)return;LIG[i]=ligStats(r.L,r.teams);
-  /* Karte an Ort und Stelle ersetzen, damit beim Scrollen nichts springt; neu sortiert wird beim nächsten Öffnen */
-  const el=document.querySelector(`.lgc[data-lid="${id}"]`);if(el&&LIG[i].n>=10)el.outerHTML=ligCard(LIG[i]);
-  ligSum();
+  const msg=t=>{const m=document.querySelector(`[data-ligmsg="${id}"]`);if(m)m.textContent=t};
+  await enrichTeams(r.teams,msg);
+  ligRefresh(id);
+}
+/* beim App-Start: alle Ligen und ihre Stadien nacheinander im Hintergrund vorbereiten (nur was abgelaufen ist, wird geladen) */
+async function bgPreload(){
+  if(navigator.onLine===false)return;
+  for(const L of LIGEN){
+    const id=L[0];if(ligDone.has(id))continue;
+    try{const teams=await ligTeams(L);if(ligDone.has(id))continue;ligDone.add(id);await enrichTeams(teams);ligRefresh(id)}catch(_){}
+    await new Promise(r=>setTimeout(r,250));
+  }
 }
 /* Lazy Loading: sichtbare Ligen nacheinander im Hintergrund vervollständigen */
 let ligIO=null;const ligQ=[];let ligQRun=false;
@@ -782,5 +802,6 @@ $('n_date').value=today();
 $('n_min').value=OPT.min;setRad(OPT.rad);
 try{const p=JSON.parse(localStorage.getItem(KEY+'.ng')||'null');if(p&&p.place)$('n_place').value=p.place}catch(_){}
 route();
+setTimeout(()=>{bgPreload().catch(()=>{})},4000);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
