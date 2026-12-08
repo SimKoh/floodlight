@@ -532,16 +532,59 @@ $('fxBtn').addEventListener('click',async()=>{
 });
 
 /* Ligen-Statistik: aktuelle Teams je Liga, Stadien und davon besuchte */
-const LIGEN=[['ger.1','Bundesliga','DE',1],['ger.2','2. Bundesliga','DE',2],['bl3','3. Liga','DE',3,1],['rln','Regionalliga Nord','DE',4,1],['rlno','Regionalliga Nordost','DE',4,1],['regio-bayern','Regionalliga Bayern','DE',4,1],['OL1','Oberliga Niederrhein','DE',5,1],['OH','Hessenliga','DE',5,1],['nofvon','NOFV-Oberliga Nord','DE',5,1],['nofvos','NOFV-Oberliga Süd','DE',5,1],
+const LIGEN=[['ger.1','Bundesliga','DE',1],['ger.2','2. Bundesliga','DE',2],['bl3','3. Liga','DE',3,'ol'],
+  ['rln','Regionalliga Nord','DE',4,'wp','R',/\b(nord|north)\b/],['rlno','Regionalliga Nordost','DE',4,'wp','R',/nordost|northeast|north east/],['rlw','Regionalliga West','DE',4,'wp','R',/^(?!.*(sud|south)).*\bwest\b/],['rlsw','Regionalliga Südwest','DE',4,'wp','R',/sudwest|southwest|south west/],['rlby','Regionalliga Bayern','DE',4,'wp','R',/bayern|bavaria/],
+  ['olbw','Oberliga Baden-Württemberg','DE',5,'wp','O',/baden/],['olbyn','Bayernliga Nord','DE',5,'wp','O',/(bayern|bavaria).*\b(nord|north)\b/],['olbys','Bayernliga Süd','DE',5,'wp','O',/(bayern|bavaria).*\b(sud|south)\b/],
+  ['olhb','Bremen-Liga','DE',5,'wp','O',/bremen/],['olhh','Oberliga Hamburg','DE',5,'wp','O',/hamburg/],['olhe','Hessenliga','DE',5,'wp','O',/hessen|hesse/],['olmr','Mittelrheinliga','DE',5,'wp','O',/mittelrhein|middle rhine/],
+  ['olnr','Oberliga Niederrhein','DE',5,'wp','O',/niederrhein|lower rhine/],['olni','Oberliga Niedersachsen','DE',5,'wp','O',/niedersachsen|lower saxony/],
+  ['olnon','NOFV-Oberliga Nord','DE',5,'wp','O',/(nordost|nofv|northeast|north east).*\b(nord|north)\b/],['olnos','NOFV-Oberliga Süd','DE',5,'wp','O',/(nordost|nofv|northeast|north east).*\b(sud|south)\b/],
+  ['olrps','Oberliga Rheinland-Pfalz/Saar','DE',5,'wp','O',/rheinland|rhineland/],['olsh','Oberliga Schleswig-Holstein','DE',5,'wp','O',/schleswig/],['olwf','Oberliga Westfalen','DE',5,'wp','O',/westfalen|westphalia/],
   ['eng.1','Premier League','GB',1],['eng.2','Championship','GB',2],['eng.3','League One','GB',3],['eng.4','League Two','GB',4],['eng.5','National League','GB',5],['sco.1','Premiership','SCO',1],['sco.2','Championship','SCO',2],
   ['esp.1','LaLiga','ES',1],['esp.2','LaLiga 2','ES',2],['ita.1','Serie A','IT',1],['ita.2','Serie B','IT',2],['fra.1','Ligue 1','FR',1],['fra.2','Ligue 2','FR',2],['ned.1','Eredivisie','NL',1],['ned.2','Eerste Divisie','NL',2],
   ['bel.1','Pro League','BE',1],['por.1','Primeira Liga','PT',1],['aut.1','Bundesliga','AT',1],['den.1','Superliga','DK',1],['tur.1','Süper Lig','TR',1],
   ['arg.1','Liga Profesional','AR',1],['arg.2','Primera Nacional','AR',2],['uru.1','Primera División','UY',1],['uru.2','Segunda División','UY',2],['bra.1','Série A','BR',1],['bra.2','Série B','BR',2]];
 const curSeason=()=>{const d=new Date();return d.getMonth()>=6?d.getFullYear():d.getFullYear()-1};
+/* Regional- und Oberligen: Tabellen aus der englischen Wikipedia (Saisonseiten „2026–27 Regionalliga“ und „2026–27 Oberliga“) */
+const wpTitle=k=>{const y=curSeason();return y+'–'+String((y+1)%100).padStart(2,'0')+' '+(k==='R'?'Regionalliga':'Oberliga')};
+const WPP={};
+function wpGroups(k){
+  const key='wp:'+wpTitle(k);const c=cacheGet(key,24*7);if(c)return Promise.resolve(c.d);
+  return WPP[k]||(WPP[k]=(async()=>{
+    const j=await getJSON('https://en.wikipedia.org/w/api.php?action=parse&format=json&formatversion=2&redirects=1&prop=text&origin=*&page='+encodeURIComponent(wpTitle(k)));
+    if(!j.parse||!j.parse.text)throw new Error('missing');
+    const doc=new DOMParser().parseFromString(j.parse.text,'text/html');
+    const out=[];let h2='',h3='';
+    doc.querySelectorAll('h2,h3,h4,table').forEach(el=>{
+      const tag=el.tagName;
+      if(tag==='H2'){h2=el.textContent.replace(/\[.*?\]/g,'').trim();h3='';return}
+      if(tag==='H3'||tag==='H4'){h3=el.textContent.replace(/\[.*?\]/g,'').trim();return}
+      if(!el.classList.contains('wikitable'))return;
+      const rows=[...el.querySelectorAll('tr')];if(rows.length<4)return;
+      const hdr=[...rows[0].children].map(c=>norm(c.textContent));
+      const ti=hdr.findIndex(h=>h==='team'||h==='club');if(ti<0)return;
+      const isTab=hdr.some(h=>h==='pld'||h==='pts'),si=hdr.findIndex(h=>h.startsWith('stadium')||h.startsWith('ground')),ci=hdr.findIndex(h=>h.startsWith('capacity'));
+      if(!isTab&&si<0)return;
+      const clean=x=>String(x||'').replace(/\[[^\]]*\]/g,'').replace(/\s*\((?:[A-Z]{1,2}(?:,\s*)?)+\)\s*$/,'').replace(/\s+/g,' ').trim();
+      const teams=rows.slice(1).map(r=>{const cells=[...r.children];if(cells.length<=Math.max(ti,isTab?0:si))return null;
+        const th=isTab&&r.querySelector('th[scope=row]');const n=clean((th||cells[ti]).textContent);if(!n||/^\d+$/.test(n))return null;
+        return isTab?{name:n}:{name:n,st:clean(cells[si].textContent),cap:ci>=0?+String(cells[ci].textContent).replace(/[^\d]/g,'')||0:0}}).filter(Boolean);
+      const cap=el.querySelector('caption');if(teams.length>=6)out.push({key:norm(h2+' '+h3+' '+(cap?cap.textContent:'')),kind:isTab?'tab':'st',teams});
+    });
+    cacheSet(key,out);return out;
+  })().finally(()=>{delete WPP[k]}));
+}
 async function ligTeams(L){
-  const [id,,,,ol]=L;const key='tm:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
+  const [id,,,,src,pg,rx]=L;const key='tm2:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
   let d;
-  if(ol){const j=await getJSON('https://api.openligadb.de/getavailableteams/'+id+'/'+curSeason());d=(Array.isArray(j)?j:[]).map(t=>({name:t.teamName,logo:t.teamIconUrl||'',qid:t.wikidataId||''}))}
+  if(src==='wp'){
+    const G=await wpGroups(pg);
+    /* Südwest/Nordost zuerst ausschließen, damit „West“ und „Nord“ nicht doppelt greifen */
+    const fit=g=>rx.test(g.key)&&!(id==='rlw'&&/sud|south/.test(g.key))&&!(id==='rln'&&/nordost|northeast|north east/.test(g.key));
+    const tab=G.find(g=>g.kind==='tab'&&fit(g));if(!tab)throw new Error('nogroup');
+    const st=G.filter(g=>g.kind==='st'&&fit(g)).flatMap(g=>g.teams);
+    d=tab.teams.map(t=>{const s=st.find(x=>sameClub(x.name,t.name));return{name:t.name,logo:'',st:s?s.st:'',cap:s?s.cap:0}});
+  }
+  else if(src==='ol'){const j=await getJSON('https://api.openligadb.de/getavailableteams/'+id+'/'+curSeason());d=(Array.isArray(j)?j:[]).map(t=>({name:t.teamName,logo:t.teamIconUrl||'',qid:t.wikidataId||''}))}
   else{const j=await getJSON('https://site.api.espn.com/apis/site/v2/sports/soccer/'+id+'/teams');const T=(((j.sports||[])[0]||{}).leagues||[{}])[0].teams||[];d=T.map(x=>{const t=x.team||{};return{name:t.displayName||t.name||'',logo:((t.logos||[])[0]||{}).href||''}})}
   d=d.filter(t=>t.name);cacheSet(key,d);return d;
 }
@@ -553,7 +596,8 @@ function teamPlace(t){
   const d=DB.find(s=>s.t.split('/').some(x=>sameClub(x.trim(),t.name)));
   if(d)return{st:d.n,lat:d.lat,lng:d.lng};
   const c=(t.qid&&cacheGet('club:'+t.qid,24*60))||cacheGet('club:'+norm(t.name),24*60);
-  return c&&c.d?{st:c.d.name||'',lat:c.d.lat,lng:c.d.lng}:{st:'',lat:null,lng:null};
+  if(c&&c.d)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng};
+  return{st:t.st||'',lat:null,lng:null};
 }
 function teamVisits(t,p){
   return S.visits.filter(v=>isFoot(v)&&(sameClub(v.team,t.name)||sameClub(homeOf(v),t.name)||(p.st&&norm(v.stadium)===norm(p.st))||(p.lat!=null&&(c=>c&&dist({lat:c[0],lng:c[1]},p)<0.3)(coordOf(v)))));
@@ -583,12 +627,12 @@ function ligDraw(){
   const full=R.filter(r=>r.seen===r.n).length,started=R.filter(r=>r.seen).length,gr=R.reduce((a,r)=>a+r.seen,0);
   $('lgSum').innerHTML=`<div><span class="num">${started}</span>Ligen angefangen</div><div><span class="num">${full}</span>komplett</div><div><span class="num">${gr}</span>Stadien abgehakt</div>`;
   $('lgList').innerHTML=R.map(ligCard).join('')||'<div class="empty">Keine Ligadaten geladen.</div>';
-  $('lgNote').textContent='Teams der aktuellen Saison laut ESPN und OpenLigaDB, einmal pro Woche neu geladen. Ein Stadion zählt als besucht, wenn du dort warst oder ein Spiel dieses Heimvereins eingetragen hast. Teilen sich zwei Vereine ein Stadion, zählt es einmal.'+(thin.length?' Nicht angezeigt, weil die Daten unvollständig sind: '+thin.join(', ')+'.':'');
+  $('lgNote').textContent='Teams der aktuellen Saison laut ESPN, OpenLigaDB (3. Liga) und Wikipedia (Regional- und Oberligen), einmal pro Woche neu geladen. Ein Stadion zählt als besucht, wenn du dort warst oder ein Spiel dieses Heimvereins eingetragen hast. Teilen sich zwei Vereine ein Stadion, zählt es einmal.'+(thin.length?' Nicht angezeigt, weil gerade keine vollständige Vereinsliste vorliegt: '+thin.join(', ')+'.':'');
 }
 async function ligLoad(){
   if(ligBusy)return;ligBusy=true;const st=$('lgStatus');st.className='status';
   const out=[];let done=0,fail=0;st.textContent='Lade Ligen … 0/'+LIGEN.length;
-  await pool(LIGEN,6,async L=>{try{out.push(ligStats(L,await ligTeams(L)))}catch(_){fail++}done++;st.textContent=`Lade Ligen … ${done}/${LIGEN.length}`});
+  await pool(LIGEN,6,async L=>{try{out.push(ligStats(L,await ligTeams(L)))}catch(e){if(e&&e.message==='nogroup')out.push(ligStats(L,[]));else fail++}done++;st.textContent=`Lade Ligen … ${done}/${LIGEN.length}`});
   LIG=out;ligBusy=false;
   st.textContent=fail?`${fail} ${fail===1?'Liga konnte':'Ligen konnten'} gerade nicht geladen werden (offline?).`:'';
   if(fail&&!out.length)st.className='status err';
