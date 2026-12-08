@@ -258,20 +258,34 @@ function openForm(id){
   if(location.hash!=='#neu'){skipReset=true;location.hash='neu'}else route();
 }
 let skipReset=false;
+/* Vereine und Stadien, die die Ligen-Seite schon kennt (gleicher Zwischenspeicher) */
+function knownClubs(){
+  const out=[];Object.keys(CACHE).forEach(k=>{if(!k.startsWith('tm4:'))return;const L=LIGEN.find(x=>x[0]===k.split(':')[1]);const co=L&&CTRY[L[2]]?CTRY[L[2]][1]:'';
+    (CACHE[k].d||[]).forEach(t=>{const p=teamPlace(t);if(p.st)out.push({team:t.name,n:p.st,c:p.city||'',co,cap:p.cap||0,lat:p.lat,lng:p.lng})})});
+  return out;
+}
+function fillStadiumList(){
+  const seen=new Set(DB.map(s=>norm(s.n)));const extra=knownClubs().filter(k=>!seen.has(norm(k.n))&&seen.add(norm(k.n)));
+  $('dlStadiums').innerHTML=DB.map(s=>`<option value="${esc(s.n)}">${esc(s.t+' · '+s.c)}</option>`).join('')+extra.map(k=>`<option value="${esc(k.n)}">${esc(k.team+(k.c?' · '+k.c:''))}</option>`).join('');
+}
 $('f_stadium').addEventListener('input',()=>{
-  const s=DB.find(x=>norm(x.n)===norm($('f_stadium').value));if(!s)return;
-  [['team',s.t],['city',s.c],['country',s.co],['cap',s.cap]].forEach(([k,val])=>{if(!$('f_'+k).value)$('f_'+k).value=val});
-  coords={lat:s.lat,lng:s.lng};
+  const v=norm($('f_stadium').value);
+  let s=DB.find(x=>norm(x.n)===v);
+  if(!s){const k=knownClubs().find(x=>norm(x.n)===v);if(k)s={t:k.team,c:k.c,co:k.co,cap:k.cap||'',lat:k.lat,lng:k.lng}}
+  if(!s)return;
+  [['team',s.t],['city',s.c],['country',s.co],['cap',s.cap]].forEach(([k,val])=>{if(!$('f_'+k).value&&val)$('f_'+k).value=val});
+  if(s.lat!=null)coords={lat:s.lat,lng:s.lng};
 });
 $('f_team').addEventListener('change',async()=>{
   const t=$('f_team').value.trim();if(!t||($('f_stadium').value&&$('f_cap').value&&coords))return;
   const d=DB.find(s=>s.t.split('/').some(x=>norm(x)===norm(t)));
-  const w=d?{name:d.n,city:d.c,cap:d.cap,lat:d.lat,lng:d.lng}:await clubInfo(t);
+  const kc=!d&&knownClubs().find(k=>sameClub(k.team,t));
+  const w=d?{name:d.n,city:d.c,cap:d.cap,lat:d.lat,lng:d.lng}:kc?{name:kc.n,city:kc.c,cap:kc.cap,lat:kc.lat,lng:kc.lng}:await clubInfo(t);
   if(!w){$('fxMsg').textContent='Zu „'+t+'“ habe ich kein Stadion gefunden – trag Stadion und Stadt einfach selbst ein.';return}
   if(!$('f_stadium').value&&w.name)$('f_stadium').value=w.name;
   if(!$('f_city').value&&w.city)$('f_city').value=w.city;
   if(!$('f_cap').value&&w.cap)$('f_cap').value=w.cap;
-  if(!coords)coords={lat:w.lat,lng:w.lng};
+  if(!coords&&w.lat!=null)coords={lat:w.lat,lng:w.lng};
   $('fxMsg').textContent='Stadion zu „'+t+'“ übernommen'+(d?'.':' (aus Wikidata) – bitte kurz prüfen.');
 });
 $('f').addEventListener('submit',e=>{
@@ -645,12 +659,12 @@ const sameClub=(a,b)=>{if(!a||!b||isReserve(a)!==isReserve(b))return false;const
 const homeOf=v=>String(v.match||'').split(/\s+[–-]\s+/)[0].trim();
 function teamPlace(t){
   const d=DB.find(s=>s.t.split('/').some(x=>sameClub(x.trim(),t.name)));
-  if(d)return{st:d.n,lat:d.lat,lng:d.lng};
-  const k=t.st&&DB.find(s=>norm(s.n)===norm(t.st));if(k)return{st:k.n,lat:k.lat,lng:k.lng};
+  if(d)return{st:d.n,lat:d.lat,lng:d.lng,cap:d.cap,city:d.c};
+  const k=t.st&&DB.find(s=>norm(s.n)===norm(t.st));if(k)return{st:k.n,lat:k.lat,lng:k.lng,cap:k.cap,city:k.c};
   const ok=c=>c&&c.d?c:null;
   const c=ok(t.wt&&cacheGet('club:wt:'+t.wt,24*60))||ok(t.qid&&cacheGet('club:'+t.qid,24*60))||ok(cacheGet('club:'+norm(t.name),24*60));
-  if(c)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng};
-  return{st:t.st||'',lat:null,lng:null};
+  if(c)return{st:t.st||c.d.name||'',lat:c.d.lat,lng:c.d.lng,cap:t.cap||c.d.cap||0,city:c.d.city||''};
+  return{st:t.st||'',lat:null,lng:null,cap:t.cap||0,city:''};
 }
 function teamVisits(t,p){
   return S.visits.filter(v=>isFoot(v)&&(sameClub(v.team,t.name)||sameClub(homeOf(v),t.name)||(p.st&&norm(v.stadium)===norm(p.st))||(p.lat!=null&&(c=>c&&dist({lat:c[0],lng:c[1]},p)<0.3)(coordOf(v)))));
@@ -762,7 +776,7 @@ function route(){
   if(v==='ligen')ligLoad();
   window.scrollTo(0,0);
 }
-function openFormFresh(){F.forEach(k=>$('f_'+k).value='');$('f_sport').value='Fußball';$('f_date').value=today();coords=null;$('formTitle').textContent='Ground eintragen';$('fxBox').hidden=false;$('fxPick').innerHTML='';$('fxMsg').textContent='Findet das Spiel über Datum und Verein oder Stadion und füllt Spiel, Ergebnis und Wettbewerb aus.';updLook()}
+function openFormFresh(){fillStadiumList();F.forEach(k=>$('f_'+k).value='');$('f_sport').value='Fußball';$('f_date').value=today();coords=null;$('formTitle').textContent='Ground eintragen';$('fxBox').hidden=false;$('fxPick').innerHTML='';$('fxMsg').textContent='Findet das Spiel über Datum und Verein oder Stadion und füllt Spiel, Ergebnis und Wettbewerb aus.';updLook()}
 window.addEventListener('hashchange',route);
 $('n_date').value=today();
 $('n_min').value=OPT.min;setRad(OPT.rad);
