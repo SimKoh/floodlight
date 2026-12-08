@@ -373,13 +373,20 @@ async function clubInfo(name){
     const ids=(sr.search||[]).map(x=>x.id);
     const E=await wdGet(ids);
     const club=ids.map(i=>E[i]).find(wdIsClub);
-    if(club){
-      const vId=wdId(club,'P115');const V=vId?(await wdGet([vId]))[vId]:null;
-      const cId=wdId(V,'P131')||wdId(club,'P159')||wdId(club,'P131');const C=cId?(await wdGet([cId]))[cId]:null;
-      const p=wdCoord(V)||wdCoord(club)||wdCoord(C);
-      if(p)d={lat:p.lat,lng:p.lng,cap:wdQty(V,'P1083'),name:wdLabel(V),city:wdLabel(C),src:'wd'};
-    }
+    if(club)d=await venueOf(club);
   }catch(_){return null}
+  cacheSet(key,d);return d;
+}
+async function venueOf(club){
+  const vId=wdId(club,'P115');const V=vId?(await wdGet([vId]))[vId]:null;
+  const cId=wdId(V,'P131')||wdId(club,'P159')||wdId(club,'P131');const C=cId?(await wdGet([cId]))[cId]:null;
+  const p=wdCoord(V)||wdCoord(club)||wdCoord(C);
+  return p?{lat:p.lat,lng:p.lng,cap:wdQty(V,'P1083'),name:wdLabel(V),city:wdLabel(C),src:'wd'}:null;
+}
+/* Verein direkt über die Wikidata-Nummer (OpenLigaDB liefert sie mit) */
+async function clubById(qid){
+  const key='club:'+qid;const c=cacheGet(key,24*60);if(c)return c.d;
+  let d=null;try{const E=await wdGet([qid]);if(E[qid])d=await venueOf(E[qid])}catch(_){return null}
   cacheSet(key,d);return d;
 }
 /* eigene Grounds als bekannte Stadien */
@@ -488,7 +495,7 @@ $('ng').addEventListener('submit',async e=>{
 function teamHit(q,name){const tk=x=>norm(x).split(' ').filter(Boolean).map(t=>ALIAS[t]||t);const A=tk(q),B=tk(name);const a=A.join(' '),b=B.join(' ');
   if(!a||!b)return false;if(a===b||(a.length>4&&b.includes(a))||(b.length>4&&a.includes(b)))return true;
   const sig=A.filter(t=>t.length>=4&&!GEN.has(t)&&!TEAMSTOP.has(t));
-  return sig.some(t=>B.some(u=>u===t||(t.length>=5&&u.length>=5&&(u.startsWith(t)||t.startsWith(u)))))}
+  return sig.some(t=>B.some(u=>u===t||(t.length>=6&&u.length>=6&&(u.startsWith(t)||t.startsWith(u)))))}
 $('f_sport').addEventListener('change',()=>{$('fxBox').hidden=$('f_sport').value!=='Fußball'});
 $('fxBtn').addEventListener('click',async()=>{
   const msg=$('fxMsg'),pick=$('fxPick');pick.innerHTML='';
@@ -524,6 +531,81 @@ $('fxBtn').addEventListener('click',async()=>{
     msg.textContent=(f.fin?'Übernommen.':'Spiel übernommen, ein Endergebnis gibt es noch nicht.')+' Die Zuschauerzahl findest du über „Zuschauer nachschlagen“.';updLook()};
 });
 
+/* Ligen-Statistik: aktuelle Teams je Liga, Stadien und davon besuchte */
+const LIGEN=[['ger.1','Bundesliga','DE',1],['ger.2','2. Bundesliga','DE',2],['bl3','3. Liga','DE',3,1],['rln','Regionalliga Nord','DE',4,1],['rlno','Regionalliga Nordost','DE',4,1],['regio-bayern','Regionalliga Bayern','DE',4,1],['OL1','Oberliga Niederrhein','DE',5,1],['OH','Hessenliga','DE',5,1],['nofvon','NOFV-Oberliga Nord','DE',5,1],['nofvos','NOFV-Oberliga Süd','DE',5,1],
+  ['eng.1','Premier League','GB',1],['eng.2','Championship','GB',2],['eng.3','League One','GB',3],['eng.4','League Two','GB',4],['eng.5','National League','GB',5],['sco.1','Premiership','SCO',1],['sco.2','Championship','SCO',2],
+  ['esp.1','LaLiga','ES',1],['esp.2','LaLiga 2','ES',2],['ita.1','Serie A','IT',1],['ita.2','Serie B','IT',2],['fra.1','Ligue 1','FR',1],['fra.2','Ligue 2','FR',2],['ned.1','Eredivisie','NL',1],['ned.2','Eerste Divisie','NL',2],
+  ['bel.1','Pro League','BE',1],['por.1','Primeira Liga','PT',1],['aut.1','Bundesliga','AT',1],['den.1','Superliga','DK',1],['tur.1','Süper Lig','TR',1],
+  ['arg.1','Liga Profesional','AR',1],['arg.2','Primera Nacional','AR',2],['uru.1','Primera División','UY',1],['uru.2','Segunda División','UY',2],['bra.1','Série A','BR',1],['bra.2','Série B','BR',2]];
+const curSeason=()=>{const d=new Date();return d.getMonth()>=6?d.getFullYear():d.getFullYear()-1};
+async function ligTeams(L){
+  const [id,,,,ol]=L;const key='tm:'+id+':'+curSeason();const c=cacheGet(key,24*7);if(c)return c.d;
+  let d;
+  if(ol){const j=await getJSON('https://api.openligadb.de/getavailableteams/'+id+'/'+curSeason());d=(Array.isArray(j)?j:[]).map(t=>({name:t.teamName,logo:t.teamIconUrl||'',qid:t.wikidataId||''}))}
+  else{const j=await getJSON('https://site.api.espn.com/apis/site/v2/sports/soccer/'+id+'/teams');const T=(((j.sports||[])[0]||{}).leagues||[{}])[0].teams||[];d=T.map(x=>{const t=x.team||{};return{name:t.displayName||t.name||'',logo:((t.logos||[])[0]||{}).href||''}})}
+  d=d.filter(t=>t.name);cacheSet(key,d);return d;
+}
+/* gleicher Verein? Zweite Mannschaften (II, U23) zählen getrennt */
+const isReserve=n=>{const t=norm(n).split(' ');return t.some(x=>x==='ii'||x==='iii'||x==='u23'||x==='u21'||x==='b')||t[t.length-1]==='2'};
+const sameClub=(a,b)=>!!a&&!!b&&isReserve(a)===isReserve(b)&&(teamHit(a,b)||teamHit(b,a));
+const homeOf=v=>String(v.match||'').split(/\s+[–-]\s+/)[0].trim();
+function teamPlace(t){
+  const d=DB.find(s=>s.t.split('/').some(x=>sameClub(x.trim(),t.name)));
+  if(d)return{st:d.n,lat:d.lat,lng:d.lng};
+  const c=(t.qid&&cacheGet('club:'+t.qid,24*60))||cacheGet('club:'+norm(t.name),24*60);
+  return c&&c.d?{st:c.d.name||'',lat:c.d.lat,lng:c.d.lng}:{st:'',lat:null,lng:null};
+}
+function teamVisits(t,p){
+  return S.visits.filter(v=>isFoot(v)&&(sameClub(v.team,t.name)||sameClub(homeOf(v),t.name)||(p.st&&norm(v.stadium)===norm(p.st))||(p.lat!=null&&(c=>c&&dist({lat:c[0],lng:c[1]},p)<0.3)(coordOf(v)))));
+}
+function ligStats(L,teams){
+  const G=new Map();
+  teams.forEach(t=>{const p=teamPlace(t);const k=p.st?'s:'+norm(p.st):'t:'+norm(t.name);let g=G.get(k);if(!g){g={st:p.st,teams:[],vis:[]};G.set(k,g)}g.teams.push(t);
+    teamVisits(t,p).forEach(v=>{if(!g.vis.includes(v))g.vis.push(v)})});
+  const grounds=[...G.values()];const n=grounds.length,seen=grounds.filter(g=>g.vis.length).length;
+  return{L,teams,grounds,n,seen,pct:n?Math.round(seen*100/n):0};
+}
+let LIG=[],ligOpen=new Set(),ligBusy=false;
+const tierTxt=t=>t===1?'1. Liga':t+'. Liga';
+function ligCard(r){
+  const [id,name,iso,tier]=r.L;const open=ligOpen.has(id);const full=r.n&&r.seen===r.n;
+  const rows=open?[...r.grounds].sort((a,b)=>(b.vis.length?1:0)-(a.vis.length?1:0)||a.teams[0].name.localeCompare(b.teams[0].name)).map(g=>{
+    const last=g.vis.map(v=>String(v.date||'')).sort().pop();
+    return `<li class="${g.vis.length?'ok':''}">${g.teams[0].logo?`<img src="${esc(g.teams[0].logo)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`:'<span class="nologo"></span>'}<div><b>${esc(g.teams.map(t=>t.name).join(' / '))}</b><small>${g.st?esc(g.st):'Stadion unbekannt'}</small></div><span class="st">${g.vis.length?'✓ '+(last?esc(parseD(last).toLocaleDateString('de-DE')):''):'offen'}</span></li>`}).join(''):'';
+  return `<article class="lgc${full?' full':''}${open?' open':''}"><button type="button" class="lgb" data-lig="${esc(id)}" aria-expanded="${open}">
+    <span class="lgn"><b>${esc(name)}</b><small>${esc(CTRY[iso]?CTRY[iso][1]:iso)} · ${tierTxt(tier)}</small></span><span class="lgp num">${r.pct}<i>%</i></span>
+    <span class="bar"><i style="width:${r.pct}%"></i></span><span class="lgc2">${r.seen} von ${r.n} Stadien besucht${full?' · komplett':''}</span></button>
+    ${open?`<ul class="tl">${rows}</ul><p class="note" data-ligmsg="${esc(id)}"></p>`:''}</article>`;
+}
+function ligDraw(){
+  const R=LIG.filter(r=>r.n>=10).sort((a,b)=>b.pct-a.pct||b.seen-a.seen||a.L[3]-b.L[3]||a.L[1].localeCompare(b.L[1]));
+  const thin=LIG.filter(r=>r.n<10).map(r=>r.L[1]);
+  const full=R.filter(r=>r.seen===r.n).length,started=R.filter(r=>r.seen).length,gr=R.reduce((a,r)=>a+r.seen,0);
+  $('lgSum').innerHTML=`<div><span class="num">${started}</span>Ligen angefangen</div><div><span class="num">${full}</span>komplett</div><div><span class="num">${gr}</span>Stadien abgehakt</div>`;
+  $('lgList').innerHTML=R.map(ligCard).join('')||'<div class="empty">Keine Ligadaten geladen.</div>';
+  $('lgNote').textContent='Teams der aktuellen Saison laut ESPN und OpenLigaDB, einmal pro Woche neu geladen. Ein Stadion zählt als besucht, wenn du dort warst oder ein Spiel dieses Heimvereins eingetragen hast. Teilen sich zwei Vereine ein Stadion, zählt es einmal.'+(thin.length?' Nicht angezeigt, weil die Daten unvollständig sind: '+thin.join(', ')+'.':'');
+}
+async function ligLoad(){
+  if(ligBusy)return;ligBusy=true;const st=$('lgStatus');st.className='status';
+  const out=[];let done=0,fail=0;st.textContent='Lade Ligen … 0/'+LIGEN.length;
+  await pool(LIGEN,6,async L=>{try{out.push(ligStats(L,await ligTeams(L)))}catch(_){fail++}done++;st.textContent=`Lade Ligen … ${done}/${LIGEN.length}`});
+  LIG=out;ligBusy=false;
+  st.textContent=fail?`${fail} ${fail===1?'Liga konnte':'Ligen konnten'} gerade nicht geladen werden (offline?).`:'';
+  if(fail&&!out.length)st.className='status err';
+  ligDraw();
+}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-lig]');if(!b)return;const id=b.dataset.lig;
+  if(ligOpen.has(id)){ligOpen.delete(id);ligDraw();return}
+  ligOpen.add(id);ligDraw();
+  /* fehlende Stadien über Wikidata nachschlagen, dann neu zählen */
+  const r=LIG.find(x=>x.L[0]===id);if(!r)return;
+  const miss=r.teams.filter(t=>!teamPlace(t).st);if(!miss.length)return;
+  const msg=()=>document.querySelector(`[data-ligmsg="${id}"]`);
+  let n=0;if(msg())msg().textContent=`Suche Stadien … 0/${miss.length}`;
+  await pool(miss,4,async t=>{await(t.qid?clubById(t.qid):clubInfo(t.name));n++;if(msg())msg().textContent=`Suche Stadien … ${n}/${miss.length}`});
+  const i=LIG.indexOf(r);LIG[i]=ligStats(r.L,r.teams);ligDraw();
+});
+
 /* Optionen & Backup */
 function fillExp(){$('exp').value=JSON.stringify(S,null,1)}
 function fillOpt(){
@@ -544,7 +626,7 @@ $('copyBtn').addEventListener('click',async()=>{try{await navigator.clipboard.wr
 $('impBtn').addEventListener('click',()=>{try{const o=JSON.parse($('imp').value);if(!o||!Array.isArray(o.visits))throw 0;o.visits.forEach(v=>{if(!v.id)v.id=uid()});S={visits:o.visits};save();$('impMsg').textContent=o.visits.length+' Einträge importiert.';$('imp').value='';fillExp();render()}catch(_){$('impMsg').textContent='Das ist kein gültiges Backup.'}});
 
 /* routing */
-const VIEWS=['start','neu','next','optionen'];
+const VIEWS=['start','neu','next','ligen','optionen'];
 function route(){
   let h=location.hash.slice(1);if(h==='daten')h='optionen';const v=VIEWS.includes(h)?h:'start';
   VIEWS.forEach(x=>$('v-'+x).classList.toggle('on',x===v));
@@ -555,6 +637,7 @@ function route(){
   if(v==='start')render();
   if(v==='optionen'){fillExp();fillOpt()}
   if(v==='next')ngSrcNote();
+  if(v==='ligen')ligLoad();
   window.scrollTo(0,0);
 }
 function openFormFresh(){F.forEach(k=>$('f_'+k).value='');$('f_sport').value='Fußball';$('f_date').value=today();coords=null;$('formTitle').textContent='Ground eintragen';$('fxBox').hidden=false;$('fxPick').innerHTML='';$('fxMsg').textContent='Findet das Spiel über Datum und Verein oder Stadion und füllt Spiel, Ergebnis und Wettbewerb aus.';updLook()}
